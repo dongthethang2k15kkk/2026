@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+models/
+weights/
+data/
+*.onnx
+*.rknn
+*.pt
+*.mp4
+*.avi
+.env
+secrets/
