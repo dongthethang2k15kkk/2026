@@ -123,25 +123,13 @@ void ByteTracker::update(const std::vector<Detection> &dets, double t)
         (dets[i].score >= p_.high ? high : low).push_back(i);
     }
 
-    // Muc do giong nhau theo tam va co khung (luot 1b): 1 - lech tam / (gate * h), 0 neu ngoai cong
-    auto center_sim = [&](const cv::Rect2f &a, const cv::Rect2f &b) {
-        const float ha = std::max(a.height, 1.f), hb = std::max(b.height, 1.f);
-        if (std::max(ha, hb) / std::min(ha, hb) > p_.size_ratio)
-            return 0.f;
-        const float dx = (a.x + a.width / 2) - (b.x + b.width / 2);
-        const float dy = (a.y + a.height / 2) - (b.y + b.height / 2);
-        const float d = std::sqrt(dx * dx + dy * dy) / (p_.center_gate * std::max(ha, hb));
-        return d < 1.f ? 1.f - d : 0.f;
-    };
-
-    // Ghep tham lam theo do giong giam dan (IoU, hoac theo tam khi by_center). Giu lai cac chi so chua ghep.
-    auto match = [&](std::vector<int> &tr_idx, std::vector<int> &det_idx, float thr, bool by_center = false) {
+    // Ghep tham lam theo IoU giam dan. Giu lai cac chi so chua ghep.
+    auto match = [&](std::vector<int> &tr_idx, std::vector<int> &det_idx, float thr) {
         std::vector<std::tuple<float, int, int>> pairs;
         for (int a = 0; a < (int)tr_idx.size(); a++)
             for (int b = 0; b < (int)det_idx.size(); b++) {
-                const cv::Rect2f &tb = tracks_[tr_idx[a]].box, &db = dets[det_idx[b]].box;
-                const float v = by_center ? center_sim(tb, db) : iou(tb, db);
-                if (v >= thr && v > 0.f)
+                const float v = iou(tracks_[tr_idx[a]].box, dets[det_idx[b]].box);
+                if (v >= thr)
                     pairs.emplace_back(v, a, b);
             }
         std::sort(pairs.begin(), pairs.end(),
@@ -179,10 +167,6 @@ void ByteTracker::update(const std::vector<Detection> &dets, double t)
 
     // Luot 1: khung chac voi xe da xac nhan (ca xe vua mat dau)
     match(confirmed, high, p_.iou_high);
-
-    // Luot 1b: xe gan di chuyen nhanh tren anh, khung doan lech nen IoU thap.
-    // Noi lai theo tam khung va co khung tuong duong.
-    match(confirmed, high, 0.f, true);
 
     // Luot 2: khung yeu voi xe dang theo (khong tinh xe da mat dau)
     std::vector<int> tracked_left;

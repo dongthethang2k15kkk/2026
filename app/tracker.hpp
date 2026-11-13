@@ -49,8 +49,6 @@ public:
         float iou_high = 0.2f;    // luot 1
         float iou_low = 0.5f;     // luot 2
         float iou_new = 0.3f;     // luot 3
-        float center_gate = 0.5f; // luot 1b: tam lech < center_gate * chieu cao khung
-        float size_ratio = 1.5f;  // luot 1b: chieu cao hai khung chenh khong qua 1,5 lan
         double max_lost_s = 1.0;  // giu ID khi mat dau
         float vote_decay = 0.9f;  // giam phieu cu moi lan khop
     };

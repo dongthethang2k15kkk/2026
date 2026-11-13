@@ -10,6 +10,8 @@ import re
 import sys
 
 PAT_FRAME = re.compile(r'khung (\d+) \(([\d.]+) s\)')
+# Khung cao tu muc nay tro len coi la xe o gan (trong pham vi canh bao) - uoc luong cho video 1080p
+NEAR_PX = 100
 PAT_TRACK = re.compile(r'#(\d+) (\w+) (\d+)% \[(-?\d+),(-?\d+),(-?\d+),(-?\d+)\]')
 
 
@@ -47,7 +49,7 @@ def main(path):
                 continue
             ti, bi = last[i]
             if 0 < tj - ti <= 1.5 and iou(bi, bj) > 0.1:
-                frags.append((i, j, round(tj - ti, 2)))
+                frags.append((i, j, round(tj - ti, 2), bi[3] - bi[1]))
                 break
 
     life = sorted(last[i][0] - first[i][0] for i in ids)
@@ -55,8 +57,12 @@ def main(path):
     heights = sorted(first[i][1][3] - first[i][1][1] for i in short)
     print(f'So ID: {len(ids)} | thoi gian song trung vi {life[len(life) // 2]:.1f} s, dai nhat {life[-1]:.1f} s')
     print(f'ID co ve la manh noi tiep (cach <= 1,5 s, IoU > 0,1): {len(frags)} ({100 * len(frags) / len(ids):.0f}%)')
-    for i, j, gap in frags[:10]:
-        print(f'   #{i} -> #{j} sau {gap} s')
+    near = [x for x in frags if x[3] >= NEAR_PX]
+    print(f'   trong do xe gan (khung cao >= {NEAR_PX} px): {len(near)}')
+    for i, j, gap, h in frags[:12]:
+        print(f'   #{i} -> #{j} sau {gap} s, khung cao {h} px')
+    n_near = sum(1 for i in ids if max(first[i][1][3] - first[i][1][1], last[i][1][3] - last[i][1][1]) >= NEAR_PX)
+    print(f'So ID tung co khung cao >= {NEAR_PX} px: {n_near}')
     if short:
         print(f'ID song duoi 1 s: {len(short)} | chieu cao khung trung vi {heights[len(heights) // 2]} px')
 
