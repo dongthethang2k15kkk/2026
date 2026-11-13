@@ -12,7 +12,11 @@
  *
  * Cach dung:
  *   ./build/yolo26_video -nb <model.nb> -i <video.mp4 | /dev/video0 | 0>
- *                        [-o out.mp4] [-n so_khung] [-t nguong] [-v]
+ *                        [-o out.mp4] [-n so_khung] [-t nguong] [-v] [-rt]
+ *
+ * -rt: gia lap camera bang file video. Khung hinh "den" theo dung nhip fps
+ * cua video; xu ly khong kip thi bo khung cu, luon lay khung moi nhat.
+ * Bao so khung bi bo va do tre (tu luc khung den toi luc co ket qua).
  */
 
 #include <opencv2/core.hpp>
@@ -20,14 +24,18 @@
 #include <opencv2/videoio.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "npulib.h"
@@ -54,14 +62,69 @@ struct Letterbox {
     int left, top, w, h;
 };
 
-volatile std::sig_atomic_t g_stop = 0;
-void on_sigint(int) { g_stop = 1; }
+std::atomic<bool> g_stop{false};
+void on_sigint(int) { g_stop = true; }
 
 using Clock = std::chrono::steady_clock;
 double ms_since(Clock::time_point t)
 {
     return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
 }
+
+// O chua mot khung hinh moi nhat. Luong doc ghi vao, luong xu ly lay ra.
+// Khung chua kip lay ma da co khung moi thi khung cu bi bo (dem vao dropped).
+class LatestFrame
+{
+public:
+    void put(const cv::Mat &f, double due_ms)
+    {
+        std::lock_guard<std::mutex> lk(m_);
+        if (has_)
+            dropped_++;
+        frame_ = f;
+        due_ = due_ms;
+        has_ = true;
+        produced_++;
+        cv_.notify_one();
+    }
+    void close()
+    {
+        std::lock_guard<std::mutex> lk(m_);
+        closed_ = true;
+        cv_.notify_one();
+    }
+    // Cho toi khi co khung moi; tra ve false khi het nguon
+    bool take(cv::Mat &out, double &due_ms)
+    {
+        std::unique_lock<std::mutex> lk(m_);
+        cv_.wait(lk, [this] { return has_ || closed_; });
+        if (!has_)
+            return false;
+        out = frame_;
+        frame_.release();
+        due_ms = due_;
+        has_ = false;
+        return true;
+    }
+    long dropped()
+    {
+        std::lock_guard<std::mutex> lk(m_);
+        return dropped_;
+    }
+    long produced()
+    {
+        std::lock_guard<std::mutex> lk(m_);
+        return produced_;
+    }
+
+private:
+    std::mutex m_;
+    std::condition_variable cv_;
+    cv::Mat frame_;
+    double due_ = 0;
+    bool has_ = false, closed_ = false;
+    long dropped_ = 0, produced_ = 0;
+};
 
 inline float sigmoid(float x) { return 1.f / (1.f + std::exp(-x)); }
 
@@ -177,6 +240,11 @@ void draw(cv::Mat &img, const std::vector<Det> &dets, double fps)
     cv::putText(img, text, cv::Point(10, 30), cv::FONT_HERSHEY_SIMPLEX, 0.9, cv::Scalar(0, 255, 255), 2);
 }
 
+bool is_camera(const std::string &in)
+{
+    return (!in.empty() && std::all_of(in.begin(), in.end(), ::isdigit)) || in.rfind("/dev/video", 0) == 0;
+}
+
 bool open_source(cv::VideoCapture &cap, const std::string &in)
 {
     if (!in.empty() && std::all_of(in.begin(), in.end(), ::isdigit))
@@ -191,7 +259,8 @@ const char *kUsage =
     "  -o <out.mp4>  ghi video co ve khung (ton CPU, chi dung khi can xem)\n"
     "  -n <so>       chi chay so khung dau (mac dinh: het video)\n"
     "  -t <nguong>   nguong diem xe, mac dinh 0.4\n"
-    "  -v            in tung xe cua moi khung\n";
+    "  -v            in tung xe cua moi khung\n"
+    "  -rt           gia lap camera: chay theo nhip fps cua video, cham thi bo khung\n";
 
 }  // namespace
 
@@ -202,6 +271,7 @@ int main(int argc, char **argv)
     int max_frames = 0;
     float thr = 0.4f;
     bool verbose = false;
+    bool realtime = false;
 
     for (int i = 1; i < argc; i++) {
         const bool has_val = i + 1 < argc;
@@ -211,6 +281,7 @@ int main(int argc, char **argv)
         else if (!std::strcmp(argv[i], "-n") && has_val) max_frames = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "-t") && has_val) thr = (float)std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "-v")) verbose = true;
+        else if (!std::strcmp(argv[i], "-rt")) realtime = true;
         else {
             std::fputs(kUsage, stderr);
             return 1;
@@ -272,17 +343,50 @@ int main(int argc, char **argv)
     Letterbox lb{1.f, 0, 0, 0, 0};
     int lb_w = -1, lb_h = -1;
 
-    int frames = 0, frames_with_veh = 0;
+    int frames = 0, frames_with_veh = 0, rc = 0;
     long total_dets = 0;
     double sum_read = 0, sum_pre = 0, sum_npu = 0, sum_post = 0, sum_out = 0;
+    double sum_lat = 0, max_lat = 0;
+    double fps_now = 0;
+
+    // ---- Nguon khung hinh ----
+    // -rt hoac camera: luong rieng doc khung, luong chinh luon lay khung moi nhat.
+    // File video o che do -rt: khung "den" dung nhip fps cua video (khung i den luc i/fps).
+    const bool cam = is_camera(input);
+    const bool threaded = realtime || cam;
+    const double fps_src = src_fps > 1 ? src_fps : 30.0;
+    LatestFrame slot;
+    std::thread reader;
     const auto t_begin = Clock::now();
     auto t_window = t_begin;
-    double fps_now = 0;
+    if (threaded) {
+        reader = std::thread([&]() {
+            for (long i = 0; !g_stop; i++) {
+                cv::Mat f;
+                if (!cap.read(f) || f.empty())
+                    break;
+                double due = ms_since(t_begin);
+                if (!cam) {
+                    due = i * 1000.0 / fps_src;
+                    const double wait = due - ms_since(t_begin);
+                    if (wait > 0)
+                        std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(wait));
+                }
+                slot.put(f, due);
+            }
+            slot.close();
+        });
+    }
 
     while (!g_stop && (max_frames <= 0 || frames < max_frames)) {
         auto t = Clock::now();
-        if (!cap.read(frame) || frame.empty())
+        double due = 0;
+        if (threaded) {
+            if (!slot.take(frame, due))
+                break;
+        } else if (!cap.read(frame) || frame.empty()) {
             break;
+        }
         const double t_read = ms_since(t);
 
         t = Clock::now();
@@ -298,6 +402,7 @@ int main(int argc, char **argv)
         t = Clock::now();
         if (net.network_run() != 0) {
             std::fprintf(stderr, "NPU chay loi o khung %d\n", frames);
+            rc = 1;
             break;
         }
         output_info_s outs[kNumOutput];
@@ -310,9 +415,11 @@ int main(int argc, char **argv)
                 if (outs[s].length != 4 * n || outs[3 + s].length != kNumClass * n) {
                     std::fprintf(stderr, "Dau ra NPU khong dung dang mong doi (stride %d: %d, %d)\n",
                                  kStrides[s], outs[s].length, outs[3 + s].length);
-                    return 1;
+                    rc = 1;
                 }
             }
+            if (rc)
+                break;
         }
 
         t = Clock::now();
@@ -323,6 +430,13 @@ int main(int argc, char **argv)
         nms(dets, 0.45f);
         to_frame(dets, lb, frame.cols, frame.rows);
         const double t_post = ms_since(t);
+
+        if (threaded) {
+            // Do tre: tu luc khung "den" toi luc co ket qua nhan xe
+            const double lat = ms_since(t_begin) - due;
+            sum_lat += lat;
+            max_lat = std::max(max_lat, lat);
+        }
 
         frames++;
         sum_read += t_read;
@@ -347,7 +461,8 @@ int main(int argc, char **argv)
                 const double fps = src_fps > 1 ? src_fps : 25.0;
                 if (!writer.open(out_path, cv::VideoWriter::fourcc('m', 'p', '4', 'v'), fps, frame.size())) {
                     std::fprintf(stderr, "Khong tao duoc file video ra: %s\n", out_path.c_str());
-                    return 1;
+                    rc = 1;
+                    break;
                 }
             }
             draw(frame, dets, fps_now);
@@ -358,23 +473,40 @@ int main(int argc, char **argv)
         if (frames % 30 == 0) {
             fps_now = 30.0 * 1000.0 / ms_since(t_window);
             t_window = Clock::now();
-            std::printf("[%d khung] FPS %.1f | doc %.1f, co anh %.1f, NPU %.1f, xu ly sau %.1f ms (trung binh)\n",
-                        frames, fps_now, sum_read / frames, sum_pre / frames, sum_npu / frames, sum_post / frames);
+            std::printf("[%d khung] FPS %.1f | %s %.1f, co anh %.1f, NPU %.1f, xu ly sau %.1f ms (trung binh)",
+                        frames, fps_now, threaded ? "cho khung" : "doc", sum_read / frames, sum_pre / frames,
+                        sum_npu / frames, sum_post / frames);
+            if (threaded)
+                std::printf(" | tre %.0f ms, bo %ld khung", sum_lat / frames, slot.dropped());
+            std::printf("\n");
             std::fflush(stdout);
         }
     }
 
     const double elapsed = ms_since(t_begin);
+    g_stop = true;
+    if (reader.joinable())
+        reader.join();
+
     if (frames == 0) {
         std::fprintf(stderr, "Khong doc duoc khung hinh nao\n");
         return 1;
     }
-    const double core = (sum_read + sum_pre + sum_npu + sum_post) / frames;
     std::printf("\n===== Tong ket =====\n");
-    std::printf("So khung: %d, khung co xe: %d, tong so xe: %ld\n", frames, frames_with_veh, total_dets);
-    std::printf("Trung binh moi khung (ms): doc %.1f | co anh %.1f | NPU %.1f | xu ly sau %.1f | ghi video %.1f\n",
-                sum_read / frames, sum_pre / frames, sum_npu / frames, sum_post / frames, sum_out / frames);
-    std::printf("FPS thuc te (tinh ca ghi video): %.1f\n", frames * 1000.0 / elapsed);
-    std::printf("FPS khong tinh ghi video:       %.1f\n", 1000.0 / core);
-    return 0;
+    std::printf("So khung xu ly: %d, khung co xe: %d, tong so xe: %ld\n", frames, frames_with_veh, total_dets);
+    std::printf("Trung binh moi khung (ms): %s %.1f | co anh %.1f | NPU %.1f | xu ly sau %.1f | ghi video %.1f\n",
+                threaded ? "cho khung" : "doc", sum_read / frames, sum_pre / frames, sum_npu / frames,
+                sum_post / frames, sum_out / frames);
+    std::printf("FPS thuc te: %.1f\n", frames * 1000.0 / elapsed);
+    if (threaded) {
+        const long produced = slot.produced();
+        std::printf("Gia lap camera: nguon phat %ld khung, xu ly %d, bo %ld (%.0f%%)\n", produced, frames,
+                    slot.dropped(), produced ? 100.0 * slot.dropped() / produced : 0.0);
+        std::printf("Do tre (khung den -> co ket qua): trung binh %.0f ms, lon nhat %.0f ms\n", sum_lat / frames,
+                    max_lat);
+    } else {
+        const double core = (sum_read + sum_pre + sum_npu + sum_post) / frames;
+        std::printf("FPS khong tinh ghi video: %.1f\n", 1000.0 / core);
+    }
+    return rc;
 }
