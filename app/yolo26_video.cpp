@@ -42,6 +42,7 @@
 
 #include "mjpeg_server.hpp"
 #include "npulib.h"
+#include "tracker.hpp"
 
 namespace {
 
@@ -53,11 +54,7 @@ const int kStrides[3] = {8, 16, 32};
 const char *kVehicleNames[3] = {"car", "bus", "truck"};
 const cv::Scalar kVehicleColors[3] = {cv::Scalar(0, 200, 0), cv::Scalar(0, 160, 255), cv::Scalar(0, 0, 230)};
 
-struct Det {
-    cv::Rect2f box;
-    int cls;      // 0 car, 1 bus, 2 truck
-    float score;
-};
+using Det = Detection;  // tracker.hpp: box, cls (0 car, 1 bus, 2 truck), score
 
 // Thong so co anh giu ti le roi dem vien ve 640x640
 struct Letterbox {
@@ -224,16 +221,16 @@ void to_frame(std::vector<Det> &dets, const Letterbox &lb, int w, int h)
     }
 }
 
-void draw(cv::Mat &img, const std::vector<Det> &dets, double fps)
+void draw(cv::Mat &img, const std::vector<const Track *> &tracks, double fps)
 {
-    for (const Det &d : dets) {
-        const cv::Scalar &color = kVehicleColors[d.cls];
-        cv::rectangle(img, d.box, color, 2);
+    for (const Track *tr : tracks) {
+        const cv::Scalar &color = kVehicleColors[tr->cls];
+        cv::rectangle(img, tr->box, color, 2);
         char text[64];
-        std::snprintf(text, sizeof(text), "%s %.0f%%", kVehicleNames[d.cls], d.score * 100.f);
+        std::snprintf(text, sizeof(text), "#%d %s %.0f%%", tr->id, kVehicleNames[tr->cls], tr->score * 100.f);
         int base = 0;
         cv::Size ts = cv::getTextSize(text, cv::FONT_HERSHEY_SIMPLEX, 0.6, 1, &base);
-        cv::Point org((int)d.box.x, std::max((int)d.box.y - ts.height - base, 0));
+        cv::Point org((int)tr->box.x, std::max((int)tr->box.y - ts.height - base, 0));
         cv::rectangle(img, cv::Rect(org, cv::Size(ts.width, ts.height + base)), color, cv::FILLED);
         cv::putText(img, text, org + cv::Point(0, ts.height), cv::FONT_HERSHEY_SIMPLEX, 0.6,
                     cv::Scalar(255, 255, 255), 1);
@@ -298,9 +295,15 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    // Logit nho nhat de diem con co the vuot nguong: gop 2 lop bus + truck
-    // can it nhat mot lop dat 1 - sqrt(1 - thr) (nho hon thr cua car)
-    const float p_min = 1.f - std::sqrt(1.f - thr);
+    // Bo theo doi: -t la nguong khung chac; giai ma lay ca khung yeu (tu tp.low) cho luot ghep thu 2
+    ByteTracker::Params tp;
+    tp.high = thr;
+    tp.new_track = std::max(thr, std::min(thr + 0.1f, 0.9f));
+    ByteTracker tracker(tp);
+
+    // Logit nho nhat de diem con co the vuot nguong thap: gop 2 lop bus + truck
+    // can it nhat mot lop dat 1 - sqrt(1 - low) (nho hon low cua car)
+    const float p_min = 1.f - std::sqrt(1.f - tp.low);
     const float logit_min = std::log(p_min / (1.f - p_min));
 
     cv::VideoCapture cap;
@@ -449,9 +452,13 @@ int main(int argc, char **argv)
         float *out[kNumOutput];
         for (int k = 0; k < kNumOutput; k++)
             out[k] = outs[k].ptr;
-        decode(out, thr, logit_min, dets);
+        decode(out, tp.low, logit_min, dets);
         nms(dets, 0.45f);
         to_frame(dets, lb, frame.cols, frame.rows);
+        // Thoi diem cua khung: -rt/camera theo luc khung den; doc file thuong theo so thu tu khung
+        const double t_sec = threaded ? due / 1000.0 : frames / fps_src;
+        tracker.update(dets, t_sec);
+        const std::vector<const Track *> tracks = tracker.active();
         const double t_post = ms_since(t);
 
         if (threaded) {
@@ -466,26 +473,27 @@ int main(int argc, char **argv)
         sum_pre += t_pre;
         sum_npu += t_npu;
         sum_post += t_post;
-        total_dets += (long)dets.size();
-        if (!dets.empty())
+        total_dets += (long)tracks.size();
+        if (!tracks.empty())
             frames_with_veh++;
 
         if (verbose) {
-            std::printf("khung %d: %zu xe", frames, dets.size());
-            for (const Det &d : dets)
-                std::printf(" | %s %.0f%% [%.0f,%.0f,%.0f,%.0f]", kVehicleNames[d.cls], d.score * 100.f, d.box.x,
-                            d.box.y, d.box.x + d.box.width, d.box.y + d.box.height);
+            std::printf("khung %d (%.2f s): %zu xe", frames, t_sec, tracks.size());
+            for (const Track *tr : tracks)
+                std::printf(" | #%d %s %.0f%% [%.0f,%.0f,%.0f,%.0f]", tr->id, kVehicleNames[tr->cls],
+                            tr->score * 100.f, tr->box.x, tr->box.y, tr->box.x + tr->box.width,
+                            tr->box.y + tr->box.height);
             std::printf("\n");
         }
 
         t = Clock::now();
         if (http_port > 0) {
-            draw(frame, dets, fps_now);
+            draw(frame, tracks, fps_now);
             server.publish(frame);
         }
         if (!out_path.empty()) {
             if (http_port <= 0)
-                draw(frame, dets, fps_now);
+                draw(frame, tracks, fps_now);
             if (!writer.isOpened()) {
                 const double fps = src_fps > 1 ? src_fps : 25.0;
                 if (!writer.open(out_path, cv::VideoWriter::fourcc('m', 'p', '4', 'v'), fps, frame.size())) {
@@ -521,7 +529,17 @@ int main(int argc, char **argv)
         return 1;
     }
     std::printf("\n===== Tong ket =====\n");
-    std::printf("So khung xu ly: %d, khung co xe: %d, tong so xe: %ld\n", frames, frames_with_veh, total_dets);
+    std::printf("So khung xu ly: %d, khung co xe: %d, tong so luot xe: %ld\n", frames, frames_with_veh, total_dets);
+
+    tracker.finish();
+    std::vector<double> life = tracker.finished_lifetimes();
+    if (!life.empty()) {
+        std::sort(life.begin(), life.end());
+        const long short_ids = std::count_if(life.begin(), life.end(), [](double s) { return s < 1.0; });
+        std::printf("Theo doi: cap %d ID | thoi gian song trung vi %.1f s, dai nhat %.1f s | %ld ID song duoi 1 s (%.0f%%)\n",
+                    tracker.ids_issued(), life[life.size() / 2], life.back(), short_ids,
+                    100.0 * short_ids / life.size());
+    }
     std::printf("Trung binh moi khung (ms): %s %.1f | co anh %.1f | NPU %.1f | xu ly sau %.1f | ghi video %.1f\n",
                 threaded ? "cho khung" : "doc", sum_read / frames, sum_pre / frames, sum_npu / frames,
                 sum_post / frames, sum_out / frames);

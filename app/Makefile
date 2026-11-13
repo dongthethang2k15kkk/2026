@@ -13,7 +13,7 @@ BUILD    := build
 TARGET   := $(BUILD)/yolo26_video
 
 OPENCV_CFLAGS := $(shell pkg-config --cflags opencv4)
-OPENCV_LIBS   := -lopencv_core -lopencv_imgproc -lopencv_imgcodecs -lopencv_videoio
+OPENCV_LIBS   := -lopencv_core -lopencv_imgproc -lopencv_imgcodecs -lopencv_videoio -lopencv_video
 
 CXXFLAGS += -O2 -std=c++14 -I$(NPU_DIR) -I$(NPU_DIR)/include $(OPENCV_CFLAGS)
 # --disable-new-dtags: rpath ap dung ca cho libVIPhal (do libNBGlinker nap),
@@ -21,14 +21,17 @@ CXXFLAGS += -O2 -std=c++14 -I$(NPU_DIR) -I$(NPU_DIR)/include $(OPENCV_CFLAGS)
 LDFLAGS  += -L$(NPU_LIB) -Wl,--disable-new-dtags,-rpath,'$$ORIGIN/../$(NPU_LIB)'
 LDLIBS   += $(OPENCV_LIBS) -lNBGlinker -lVIPhal -lm -ldl -lpthread
 
-OBJS := $(BUILD)/yolo26_video.o $(BUILD)/mjpeg_server.o $(BUILD)/npulib.o $(BUILD)/npu_util.o
+OBJS := $(BUILD)/yolo26_video.o $(BUILD)/mjpeg_server.o $(BUILD)/tracker.o $(BUILD)/npulib.o $(BUILD)/npu_util.o
 
 all: $(TARGET)
 
 $(TARGET): $(OBJS) Makefile
 	$(CXX) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
 
-$(BUILD)/yolo26_video.o: yolo26_video.cpp mjpeg_server.hpp | $(BUILD)
+$(BUILD)/yolo26_video.o: yolo26_video.cpp mjpeg_server.hpp tracker.hpp | $(BUILD)
+	$(CXX) $(CXXFLAGS) -Wall -Wextra -c -o $@ $<
+
+$(BUILD)/tracker.o: tracker.cpp tracker.hpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) -Wall -Wextra -c -o $@ $<
 
 $(BUILD)/mjpeg_server.o: mjpeg_server.cpp mjpeg_server.hpp | $(BUILD)
