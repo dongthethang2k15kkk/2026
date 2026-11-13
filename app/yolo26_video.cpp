@@ -12,7 +12,9 @@
  *
  * Cach dung:
  *   ./build/yolo26_video -nb <model.nb> -i <video.mp4 | /dev/video0 | 0>
- *                        [-o out.mp4] [-n so_khung] [-t nguong] [-v] [-rt]
+ *                        [-o out.mp4] [-n so_khung] [-t nguong] [-v] [-rt] [-http cong]
+ *
+ * -http 8080: phat hinh da ve khung xe ra trinh duyet (xem mjpeg_server.hpp).
  *
  * -rt: gia lap camera bang file video. Khung hinh "den" theo dung nhip fps
  * cua video; xu ly khong kip thi bo khung cu, luon lay khung moi nhat.
@@ -38,6 +40,7 @@
 #include <thread>
 #include <vector>
 
+#include "mjpeg_server.hpp"
 #include "npulib.h"
 
 namespace {
@@ -260,7 +263,8 @@ const char *kUsage =
     "  -n <so>       chi chay so khung dau (mac dinh: het video)\n"
     "  -t <nguong>   nguong diem xe, mac dinh 0.4\n"
     "  -v            in tung xe cua moi khung\n"
-    "  -rt           gia lap camera: chay theo nhip fps cua video, cham thi bo khung\n";
+    "  -rt           gia lap camera: chay theo nhip fps cua video, cham thi bo khung\n"
+    "  -http <cong>  xem truc tiep bang trinh duyet, vd. -http 8080 (cho mo trinh duyet roi moi chay)\n";
 
 }  // namespace
 
@@ -272,6 +276,7 @@ int main(int argc, char **argv)
     float thr = 0.4f;
     bool verbose = false;
     bool realtime = false;
+    int http_port = 0;
 
     for (int i = 1; i < argc; i++) {
         const bool has_val = i + 1 < argc;
@@ -282,6 +287,7 @@ int main(int argc, char **argv)
         else if (!std::strcmp(argv[i], "-t") && has_val) thr = (float)std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "-v")) verbose = true;
         else if (!std::strcmp(argv[i], "-rt")) realtime = true;
+        else if (!std::strcmp(argv[i], "-http") && has_val) http_port = std::atoi(argv[++i]);
         else {
             std::fputs(kUsage, stderr);
             return 1;
@@ -348,6 +354,23 @@ int main(int argc, char **argv)
     double sum_read = 0, sum_pre = 0, sum_npu = 0, sum_post = 0, sum_out = 0;
     double sum_lat = 0, max_lat = 0;
     double fps_now = 0;
+
+    // ---- Xem truc tiep bang trinh duyet ----
+    MjpegServer server;
+    if (http_port > 0) {
+        if (!server.start(http_port)) {
+            std::fprintf(stderr, "Khong mo duoc cong %d (co the dang co chuong trinh khac dung)\n", http_port);
+            return 1;
+        }
+        std::printf("Xem truc tiep: mo http://localhost:%d tren trinh duyet.\n"
+                    "  Tu laptop: chay 'ssh -N -L %d:127.0.0.1:%d atgt-pi' truoc (VS Code Remote-SSH tu lam viec nay).\n"
+                    "Dang cho mo trinh duyet... (Ctrl+C de thoat)\n",
+                    http_port, http_port, http_port);
+        std::fflush(stdout);
+        if (!server.wait_for_client(g_stop))
+            return 0;
+        std::printf("Da co nguoi xem, bat dau chay.\n");
+    }
 
     // ---- Nguon khung hinh ----
     // -rt hoac camera: luong rieng doc khung, luong chinh luon lay khung moi nhat.
@@ -456,7 +479,13 @@ int main(int argc, char **argv)
         }
 
         t = Clock::now();
+        if (http_port > 0) {
+            draw(frame, dets, fps_now);
+            server.publish(frame);
+        }
         if (!out_path.empty()) {
+            if (http_port <= 0)
+                draw(frame, dets, fps_now);
             if (!writer.isOpened()) {
                 const double fps = src_fps > 1 ? src_fps : 25.0;
                 if (!writer.open(out_path, cv::VideoWriter::fourcc('m', 'p', '4', 'v'), fps, frame.size())) {
@@ -465,7 +494,6 @@ int main(int argc, char **argv)
                     break;
                 }
             }
-            draw(frame, dets, fps_now);
             writer.write(frame);
         }
         sum_out += ms_since(t);
