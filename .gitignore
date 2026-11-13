@@ -10,3 +10,4 @@ data/
 *.avi
 .env
 secrets/
+npu-yolo26/
