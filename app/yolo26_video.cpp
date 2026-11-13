@@ -5,9 +5,10 @@
  * chi giu 3 lop xe lon: car (2), bus (5), truck (7).
  *
  * Xu ly anh va giai ma dau ra theo demo yolo26 cua Model Zoo
- * (yolov26_6_pre.cpp, yolov26_6_post.cpp). Diem "xe" cua moi o luoi
- * gop 3 lop nhu MERGE_VEHICLE: 1 - (1-p_car)(1-p_bus)(1-p_truck).
- * NMS khong phan biet car/bus/truck.
+ * (yolov26_6_pre.cpp, yolov26_6_post.cpp). Moi o luoi co 2 diem:
+ *   - o to con:  p_car
+ *   - xe lon:    1 - (1-p_bus)(1-p_truck)   (gop bus va truck)
+ * Lay diem cao hon. NMS khong phan biet car/bus/truck (moi xe mot khung).
  *
  * Cach dung:
  *   ./build/yolo26_video -nb <model.nb> -i <video.mp4 | /dev/video0 | 0>
@@ -104,11 +105,12 @@ void decode(float *const *out, float thr, float logit_min, std::vector<Det> &det
                 continue;  // chac chan duoi nguong, bo qua cho nhanh
 
             const float pc = sigmoid(lc), pb = sigmoid(lb), pt = sigmoid(lt);
-            const float score = 1.f - (1.f - pc) * (1.f - pb) * (1.f - pt);
+            const float p_big = 1.f - (1.f - pb) * (1.f - pt);   // xe lon: gop bus + truck
+            const float score = std::max(pc, p_big);
             if (score < thr)
                 continue;
 
-            const int cls = (pc >= pb && pc >= pt) ? 0 : (pb >= pt ? 1 : 2);
+            const int cls = (pc >= p_big) ? 0 : (pb >= pt ? 1 : 2);
             const int x = idx % gw, y = idx / gw;
             const float x0 = (x + 0.5f - box[idx]) * stride;
             const float y0 = (y + 0.5f - box[n + idx]) * stride;
@@ -219,8 +221,9 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    // Logit nho nhat de diem gop 3 lop con co the vuot nguong
-    const float p_min = 1.f - std::cbrt(1.f - thr);
+    // Logit nho nhat de diem con co the vuot nguong: gop 2 lop bus + truck
+    // can it nhat mot lop dat 1 - sqrt(1 - thr) (nho hon thr cua car)
+    const float p_min = 1.f - std::sqrt(1.f - thr);
     const float logit_min = std::log(p_min / (1.f - p_min));
 
     cv::VideoCapture cap;
