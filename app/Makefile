@@ -16,15 +16,17 @@ OPENCV_CFLAGS := $(shell pkg-config --cflags opencv4)
 OPENCV_LIBS   := -lopencv_core -lopencv_imgproc -lopencv_videoio
 
 CXXFLAGS += -O2 -std=c++14 -I$(NPU_DIR) -I$(NPU_DIR)/include $(OPENCV_CFLAGS)
-LDFLAGS  += -L$(NPU_LIB) -Wl,-rpath,'$$ORIGIN/../$(NPU_LIB)'
+# --disable-new-dtags: rpath ap dung ca cho libVIPhal (do libNBGlinker nap),
+# tranh lay nham ban driver cu trong /lib cua he thong
+LDFLAGS  += -L$(NPU_LIB) -Wl,--disable-new-dtags,-rpath,'$$ORIGIN/../$(NPU_LIB)'
 LDLIBS   += $(OPENCV_LIBS) -lNBGlinker -lVIPhal -lm -ldl -lpthread
 
 OBJS := $(BUILD)/yolo26_video.o $(BUILD)/npulib.o $(BUILD)/npu_util.o
 
 all: $(TARGET)
 
-$(TARGET): $(OBJS)
-	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+$(TARGET): $(OBJS) Makefile
+	$(CXX) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
 
 $(BUILD)/yolo26_video.o: yolo26_video.cpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) -Wall -Wextra -c -o $@ $<
