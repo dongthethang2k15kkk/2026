@@ -1,0 +1,377 @@
+/*
+ * yolo26_video.cpp
+ *
+ * Doc video hoac camera, chay YOLO26s (ban 6 dau ra) tren NPU A733,
+ * chi giu 3 lop xe lon: car (2), bus (5), truck (7).
+ *
+ * Xu ly anh va giai ma dau ra theo demo yolo26 cua Model Zoo
+ * (yolov26_6_pre.cpp, yolov26_6_post.cpp). Diem "xe" cua moi o luoi
+ * gop 3 lop nhu MERGE_VEHICLE: 1 - (1-p_car)(1-p_bus)(1-p_truck).
+ * NMS khong phan biet car/bus/truck.
+ *
+ * Cach dung:
+ *   ./build/yolo26_video -nb <model.nb> -i <video.mp4 | /dev/video0 | 0>
+ *                        [-o out.mp4] [-n so_khung] [-t nguong] [-v]
+ */
+
+#include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
+#include <opencv2/videoio.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "npulib.h"
+
+namespace {
+
+const int kInputW = 640;
+const int kInputH = 640;
+const int kNumClass = 80;
+const int kNumOutput = 6;
+const int kStrides[3] = {8, 16, 32};
+const char *kVehicleNames[3] = {"car", "bus", "truck"};
+const cv::Scalar kVehicleColors[3] = {cv::Scalar(0, 200, 0), cv::Scalar(0, 160, 255), cv::Scalar(0, 0, 230)};
+
+struct Det {
+    cv::Rect2f box;
+    int cls;      // 0 car, 1 bus, 2 truck
+    float score;
+};
+
+// Thong so co anh giu ti le roi dem vien ve 640x640
+struct Letterbox {
+    float scale;
+    int left, top, w, h;
+};
+
+volatile std::sig_atomic_t g_stop = 0;
+void on_sigint(int) { g_stop = 1; }
+
+using Clock = std::chrono::steady_clock;
+double ms_since(Clock::time_point t)
+{
+    return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
+}
+
+inline float sigmoid(float x) { return 1.f / (1.f + std::exp(-x)); }
+
+Letterbox make_letterbox(int img_w, int img_h)
+{
+    Letterbox lb;
+    lb.scale = std::min((float)kInputW / img_w, (float)kInputH / img_h);
+    lb.w = (int)std::round(lb.scale * img_w);
+    lb.h = (int)std::round(lb.scale * img_h);
+    lb.left = (int)std::round((kInputW - lb.w) / 2.f - 0.1f);
+    lb.top = (int)std::round((kInputH - lb.h) / 2.f - 0.1f);
+    return lb;
+}
+
+// Co anh BGR, doi sang RGB va ghi thang vao bo dem dau vao cua NPU.
+// Vien xam 114 da duoc to san khi doi kich thuoc khung hinh.
+void preprocess(const cv::Mat &bgr, const Letterbox &lb, cv::Mat &canvas, cv::Mat &resized)
+{
+    cv::resize(bgr, resized, cv::Size(lb.w, lb.h), 0, 0, cv::INTER_LINEAR);
+    cv::Mat roi = canvas(cv::Rect(lb.left, lb.top, lb.w, lb.h));
+    cv::cvtColor(resized, roi, cv::COLOR_BGR2RGB);
+}
+
+// Giai ma 6 dau ra: out[0..2] = khung (4 x N) cho stride 8/16/32,
+// out[3..5] = diem lop (80 x N), sap theo lop truoc, o luoi sau.
+void decode(float *const *out, float thr, float logit_min, std::vector<Det> &dets)
+{
+    dets.clear();
+    for (int s = 0; s < 3; s++) {
+        const int stride = kStrides[s];
+        const int gw = kInputW / stride;
+        const int n = gw * (kInputH / stride);
+        const float *box = out[s];
+        const float *l_car = out[3 + s] + 2 * n;
+        const float *l_bus = out[3 + s] + 5 * n;
+        const float *l_trk = out[3 + s] + 7 * n;
+
+        for (int idx = 0; idx < n; idx++) {
+            const float lc = l_car[idx], lb = l_bus[idx], lt = l_trk[idx];
+            if (std::max(lc, std::max(lb, lt)) < logit_min)
+                continue;  // chac chan duoi nguong, bo qua cho nhanh
+
+            const float pc = sigmoid(lc), pb = sigmoid(lb), pt = sigmoid(lt);
+            const float score = 1.f - (1.f - pc) * (1.f - pb) * (1.f - pt);
+            if (score < thr)
+                continue;
+
+            const int cls = (pc >= pb && pc >= pt) ? 0 : (pb >= pt ? 1 : 2);
+            const int x = idx % gw, y = idx / gw;
+            const float x0 = (x + 0.5f - box[idx]) * stride;
+            const float y0 = (y + 0.5f - box[n + idx]) * stride;
+            const float x1 = (x + 0.5f + box[2 * n + idx]) * stride;
+            const float y1 = (y + 0.5f + box[3 * n + idx]) * stride;
+            dets.push_back({cv::Rect2f(x0, y0, x1 - x0, y1 - y0), cls, score});
+        }
+    }
+}
+
+// Loc khung trung: giu khung diem cao nhat, khong phan biet car/bus/truck
+void nms(std::vector<Det> &dets, float iou_thr)
+{
+    std::sort(dets.begin(), dets.end(), [](const Det &a, const Det &b) { return a.score > b.score; });
+    std::vector<Det> keep;
+    for (const Det &a : dets) {
+        bool ok = true;
+        for (const Det &b : keep) {
+            const float inter = (a.box & b.box).area();
+            const float uni = a.box.area() + b.box.area() - inter;
+            if (uni > 0.f && inter / uni > iou_thr) {
+                ok = false;
+                break;
+            }
+        }
+        if (ok)
+            keep.push_back(a);
+    }
+    dets.swap(keep);
+}
+
+// Doi toa do tu anh 640x640 ve khung hinh goc
+void to_frame(std::vector<Det> &dets, const Letterbox &lb, int w, int h)
+{
+    for (Det &d : dets) {
+        float x0 = (d.box.x - lb.left) / lb.scale;
+        float y0 = (d.box.y - lb.top) / lb.scale;
+        float x1 = (d.box.x + d.box.width - lb.left) / lb.scale;
+        float y1 = (d.box.y + d.box.height - lb.top) / lb.scale;
+        x0 = std::max(0.f, std::min(x0, (float)(w - 1)));
+        y0 = std::max(0.f, std::min(y0, (float)(h - 1)));
+        x1 = std::max(0.f, std::min(x1, (float)(w - 1)));
+        y1 = std::max(0.f, std::min(y1, (float)(h - 1)));
+        d.box = cv::Rect2f(x0, y0, x1 - x0, y1 - y0);
+    }
+}
+
+void draw(cv::Mat &img, const std::vector<Det> &dets, double fps)
+{
+    for (const Det &d : dets) {
+        const cv::Scalar &color = kVehicleColors[d.cls];
+        cv::rectangle(img, d.box, color, 2);
+        char text[64];
+        std::snprintf(text, sizeof(text), "%s %.0f%%", kVehicleNames[d.cls], d.score * 100.f);
+        int base = 0;
+        cv::Size ts = cv::getTextSize(text, cv::FONT_HERSHEY_SIMPLEX, 0.6, 1, &base);
+        cv::Point org((int)d.box.x, std::max((int)d.box.y - ts.height - base, 0));
+        cv::rectangle(img, cv::Rect(org, cv::Size(ts.width, ts.height + base)), color, cv::FILLED);
+        cv::putText(img, text, org + cv::Point(0, ts.height), cv::FONT_HERSHEY_SIMPLEX, 0.6,
+                    cv::Scalar(255, 255, 255), 1);
+    }
+    char text[32];
+    std::snprintf(text, sizeof(text), "FPS %.1f", fps);
+    cv::putText(img, text, cv::Point(10, 30), cv::FONT_HERSHEY_SIMPLEX, 0.9, cv::Scalar(0, 255, 255), 2);
+}
+
+bool open_source(cv::VideoCapture &cap, const std::string &in)
+{
+    if (!in.empty() && std::all_of(in.begin(), in.end(), ::isdigit))
+        return cap.open(std::atoi(in.c_str()), cv::CAP_V4L2);
+    if (in.rfind("/dev/video", 0) == 0)
+        return cap.open(in, cv::CAP_V4L2);
+    return cap.open(in);
+}
+
+const char *kUsage =
+    "Cach dung: yolo26_video -nb <model.nb> -i <video | /dev/videoN | N> [tuy chon]\n"
+    "  -o <out.mp4>  ghi video co ve khung (ton CPU, chi dung khi can xem)\n"
+    "  -n <so>       chi chay so khung dau (mac dinh: het video)\n"
+    "  -t <nguong>   nguong diem xe, mac dinh 0.4\n"
+    "  -v            in tung xe cua moi khung\n";
+
+}  // namespace
+
+int main(int argc, char **argv)
+{
+    char *model = nullptr;
+    std::string input, out_path;
+    int max_frames = 0;
+    float thr = 0.4f;
+    bool verbose = false;
+
+    for (int i = 1; i < argc; i++) {
+        const bool has_val = i + 1 < argc;
+        if (!std::strcmp(argv[i], "-nb") && has_val) model = argv[++i];
+        else if (!std::strcmp(argv[i], "-i") && has_val) input = argv[++i];
+        else if (!std::strcmp(argv[i], "-o") && has_val) out_path = argv[++i];
+        else if (!std::strcmp(argv[i], "-n") && has_val) max_frames = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "-t") && has_val) thr = (float)std::atof(argv[++i]);
+        else if (!std::strcmp(argv[i], "-v")) verbose = true;
+        else {
+            std::fputs(kUsage, stderr);
+            return 1;
+        }
+    }
+    if (!model || input.empty() || thr <= 0.f || thr >= 1.f) {
+        std::fputs(kUsage, stderr);
+        return 1;
+    }
+
+    // Logit nho nhat de diem gop 3 lop con co the vuot nguong
+    const float p_min = 1.f - std::cbrt(1.f - thr);
+    const float logit_min = std::log(p_min / (1.f - p_min));
+
+    cv::VideoCapture cap;
+    if (!open_source(cap, input)) {
+        std::fprintf(stderr, "Khong mo duoc nguon video: %s\n", input.c_str());
+        return 1;
+    }
+    double src_fps = cap.get(cv::CAP_PROP_FPS);
+    std::printf("Nguon: %s, %dx%d, %.1f fps, %d khung\n", input.c_str(),
+                (int)cap.get(cv::CAP_PROP_FRAME_WIDTH), (int)cap.get(cv::CAP_PROP_FRAME_HEIGHT), src_fps,
+                (int)cap.get(cv::CAP_PROP_FRAME_COUNT));
+
+    // ---- Khoi tao NPU ----
+    NpuUint npu;
+    if (npu.npu_init() != 0) {
+        std::fprintf(stderr, "Khoi tao NPU that bai\n");
+        return 1;
+    }
+    NetworkItem net;
+    if (net.network_create(model, 0) != 0 || net.network_prepare() != 0) {
+        std::fprintf(stderr, "Nap model that bai: %s\n", model);
+        return 1;
+    }
+    if (net.get_output_cnt() != kNumOutput) {
+        std::fprintf(stderr, "Model co %d dau ra, chuong trinh can ban 6 dau ra\n", net.get_output_cnt());
+        return 1;
+    }
+    void *in_ptr = nullptr;
+    unsigned int in_size = 0;
+    net.get_network_input_buff_info(0, &in_ptr, &in_size);
+    if (!in_ptr || in_size < (unsigned)(kInputW * kInputH * 3)) {
+        std::fprintf(stderr, "Bo dem dau vao NPU khong dung kich thuoc (%u byte)\n", in_size);
+        return 1;
+    }
+    if (net.network_input_output_set() != 0) {
+        std::fprintf(stderr, "Gan bo dem vao/ra cho NPU that bai\n");
+        return 1;
+    }
+    cv::Mat canvas(kInputH, kInputW, CV_8UC3, in_ptr);
+
+    std::signal(SIGINT, on_sigint);
+
+    cv::VideoWriter writer;
+    cv::Mat frame, resized;
+    std::vector<Det> dets;
+    Letterbox lb{1.f, 0, 0, 0, 0};
+    int lb_w = -1, lb_h = -1;
+
+    int frames = 0, frames_with_veh = 0;
+    long total_dets = 0;
+    double sum_read = 0, sum_pre = 0, sum_npu = 0, sum_post = 0, sum_out = 0;
+    const auto t_begin = Clock::now();
+    auto t_window = t_begin;
+    double fps_now = 0;
+
+    while (!g_stop && (max_frames <= 0 || frames < max_frames)) {
+        auto t = Clock::now();
+        if (!cap.read(frame) || frame.empty())
+            break;
+        const double t_read = ms_since(t);
+
+        t = Clock::now();
+        if (frame.cols != lb_w || frame.rows != lb_h) {
+            lb = make_letterbox(frame.cols, frame.rows);
+            lb_w = frame.cols;
+            lb_h = frame.rows;
+            canvas.setTo(cv::Scalar(114, 114, 114));
+        }
+        preprocess(frame, lb, canvas, resized);
+        const double t_pre = ms_since(t);
+
+        t = Clock::now();
+        if (net.network_run() != 0) {
+            std::fprintf(stderr, "NPU chay loi o khung %d\n", frames);
+            break;
+        }
+        output_info_s outs[kNumOutput];
+        net.get_output_fp_nocopy(outs);
+        const double t_npu = ms_since(t);
+
+        if (frames == 0) {
+            for (int s = 0; s < 3; s++) {
+                const int n = (kInputW / kStrides[s]) * (kInputH / kStrides[s]);
+                if (outs[s].length != 4 * n || outs[3 + s].length != kNumClass * n) {
+                    std::fprintf(stderr, "Dau ra NPU khong dung dang mong doi (stride %d: %d, %d)\n",
+                                 kStrides[s], outs[s].length, outs[3 + s].length);
+                    return 1;
+                }
+            }
+        }
+
+        t = Clock::now();
+        float *out[kNumOutput];
+        for (int k = 0; k < kNumOutput; k++)
+            out[k] = outs[k].ptr;
+        decode(out, thr, logit_min, dets);
+        nms(dets, 0.45f);
+        to_frame(dets, lb, frame.cols, frame.rows);
+        const double t_post = ms_since(t);
+
+        frames++;
+        sum_read += t_read;
+        sum_pre += t_pre;
+        sum_npu += t_npu;
+        sum_post += t_post;
+        total_dets += (long)dets.size();
+        if (!dets.empty())
+            frames_with_veh++;
+
+        if (verbose) {
+            std::printf("khung %d: %zu xe", frames, dets.size());
+            for (const Det &d : dets)
+                std::printf(" | %s %.0f%% [%.0f,%.0f,%.0f,%.0f]", kVehicleNames[d.cls], d.score * 100.f, d.box.x,
+                            d.box.y, d.box.x + d.box.width, d.box.y + d.box.height);
+            std::printf("\n");
+        }
+
+        t = Clock::now();
+        if (!out_path.empty()) {
+            if (!writer.isOpened()) {
+                const double fps = src_fps > 1 ? src_fps : 25.0;
+                if (!writer.open(out_path, cv::VideoWriter::fourcc('m', 'p', '4', 'v'), fps, frame.size())) {
+                    std::fprintf(stderr, "Khong tao duoc file video ra: %s\n", out_path.c_str());
+                    return 1;
+                }
+            }
+            draw(frame, dets, fps_now);
+            writer.write(frame);
+        }
+        sum_out += ms_since(t);
+
+        if (frames % 30 == 0) {
+            fps_now = 30.0 * 1000.0 / ms_since(t_window);
+            t_window = Clock::now();
+            std::printf("[%d khung] FPS %.1f | doc %.1f, co anh %.1f, NPU %.1f, xu ly sau %.1f ms (trung binh)\n",
+                        frames, fps_now, sum_read / frames, sum_pre / frames, sum_npu / frames, sum_post / frames);
+            std::fflush(stdout);
+        }
+    }
+
+    const double elapsed = ms_since(t_begin);
+    if (frames == 0) {
+        std::fprintf(stderr, "Khong doc duoc khung hinh nao\n");
+        return 1;
+    }
+    const double core = (sum_read + sum_pre + sum_npu + sum_post) / frames;
+    std::printf("\n===== Tong ket =====\n");
+    std::printf("So khung: %d, khung co xe: %d, tong so xe: %ld\n", frames, frames_with_veh, total_dets);
+    std::printf("Trung binh moi khung (ms): doc %.1f | co anh %.1f | NPU %.1f | xu ly sau %.1f | ghi video %.1f\n",
+                sum_read / frames, sum_pre / frames, sum_npu / frames, sum_post / frames, sum_out / frames);
+    std::printf("FPS thuc te (tinh ca ghi video): %.1f\n", frames * 1000.0 / elapsed);
+    std::printf("FPS khong tinh ghi video:       %.1f\n", 1000.0 / core);
+    return 0;
+}

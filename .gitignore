@@ -11,3 +11,4 @@ data/
 .env
 secrets/
 npu-yolo26/
+build/
