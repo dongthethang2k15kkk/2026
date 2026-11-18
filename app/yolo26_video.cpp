@@ -42,6 +42,7 @@
 
 #include "mjpeg_server.hpp"
 #include "npulib.h"
+#include "config.hpp"
 #include "tracker.hpp"
 
 namespace {
@@ -262,6 +263,7 @@ const char *kUsage =
     "  -o <out.mp4>  ghi video co ve khung (ton CPU, chi dung khi can xem)\n"
     "  -n <so>       chi chay so khung dau (mac dinh: het video)\n"
     "  -t <nguong>   nguong diem xe, mac dinh 0.4\n"
+    "  -c <file>     file tham so (xem params.ini); -t uu tien hon conf_high trong file\n"
     "  -v            in tung xe cua moi khung\n"
     "  -rt           gia lap camera: chay theo nhip fps cua video, cham thi bo khung\n"
     "  -http <cong>  xem truc tiep bang trinh duyet, vd. -http 8080 (cho mo trinh duyet roi moi chay)\n";
@@ -274,6 +276,8 @@ int main(int argc, char **argv)
     std::string input, out_path;
     int max_frames = 0;
     float thr = 0.4f;
+    bool thr_set = false;
+    std::string cfg_path;
     bool verbose = false;
     bool realtime = false;
     int http_port = 0;
@@ -284,7 +288,8 @@ int main(int argc, char **argv)
         else if (!std::strcmp(argv[i], "-i") && has_val) input = argv[++i];
         else if (!std::strcmp(argv[i], "-o") && has_val) out_path = argv[++i];
         else if (!std::strcmp(argv[i], "-n") && has_val) max_frames = std::atoi(argv[++i]);
-        else if (!std::strcmp(argv[i], "-t") && has_val) thr = (float)std::atof(argv[++i]);
+        else if (!std::strcmp(argv[i], "-t") && has_val) { thr = (float)std::atof(argv[++i]); thr_set = true; }
+        else if (!std::strcmp(argv[i], "-c") && has_val) cfg_path = argv[++i];
         else if (!std::strcmp(argv[i], "-v")) verbose = true;
         else if (!std::strcmp(argv[i], "-rt")) realtime = true;
         else if (!std::strcmp(argv[i], "-http") && has_val) http_port = std::atoi(argv[++i]);
@@ -293,16 +298,58 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    if (!model || input.empty() || thr <= 0.f || thr >= 1.f) {
+    if (!model || input.empty() || (thr_set && (thr <= 0.f || thr >= 1.f))) {
         std::fputs(kUsage, stderr);
         return 1;
     }
 
-    // Bo theo doi: -t la nguong khung chac; giai ma lay ca khung yeu (tu tp.low) cho luot ghep thu 2
+    // Bo theo doi. Thu tu uu tien: mac dinh trong code < file -c < tuy chon -t (chi cho nguong khung chac).
+    // Giai ma lay ca khung yeu (tu tp.low) cho luot ghep thu 2.
     ByteTracker::Params tp;
-    tp.high = thr;
-    tp.new_track = std::max(thr, std::min(thr + 0.1f, 0.9f));
+    Config cfg;
+    if (!cfg_path.empty()) {
+        std::string err;
+        if (!cfg.load(cfg_path, &err)) {
+            std::fprintf(stderr, "Loi file tham so: %s\n", err.c_str());
+            return 1;
+        }
+    }
+    cfg.get("conf_high", tp.high);
+    cfg.get("conf_low", tp.low);
+    cfg.get("iou_high", tp.iou_high);
+    cfg.get("iou_low", tp.iou_low);
+    cfg.get("iou_new", tp.iou_new);
+    cfg.get("max_lost_s", tp.max_lost_s);
+    cfg.get("vote_decay", tp.vote_decay);
+    cfg.get("edge_margin", tp.edge_margin);
+    cfg.get("tau_window_s", tp.tau_window_s);
+    cfg.get("tau_min_samples", tp.tau_min_samples);
+    cfg.get("tau_min_span_s", tp.tau_min_span_s);
+    cfg.get("tau_max_s", tp.tau_max_s);
+    if (thr_set)
+        tp.high = thr;
+    // Khong ghi conf_new_track thi lay theo nguong khung chac, nhu truoc
+    if (!cfg.get("conf_new_track", tp.new_track))
+        tp.new_track = std::max(tp.high, std::min(tp.high + 0.1f, 0.9f));
+    const std::vector<std::string> bad = cfg.unused();
+    if (!bad.empty()) {
+        for (const std::string &k : bad)
+            std::fprintf(stderr, "Loi file tham so: khong co tham so ten '%s' (go sai ten?)\n", k.c_str());
+        return 1;
+    }
+    if (!(tp.low > 0.f && tp.low < tp.high && tp.high < 1.f) || tp.new_track < tp.high || tp.new_track >= 1.f ||
+        !(tp.iou_high > 0.f && tp.iou_high <= 1.f) || !(tp.iou_low > 0.f && tp.iou_low <= 1.f) ||
+        !(tp.iou_new > 0.f && tp.iou_new <= 1.f) || tp.max_lost_s <= 0 || !(tp.vote_decay > 0.f && tp.vote_decay <= 1.f) ||
+        tp.edge_margin < 0.f || tp.tau_window_s <= 0 || tp.tau_min_samples < 2 || tp.tau_min_span_s < 0 ||
+        tp.tau_max_s <= 0.f) {
+        std::fputs("Loi tham so: ngoai khoang hop le (can 0 < conf_low < conf_high <= conf_new_track < 1, "
+                   "IoU trong (0,1], cac thoi gian > 0, tau_min_samples >= 2)\n", stderr);
+        return 1;
+    }
     ByteTracker tracker(tp);
+    if (!cfg_path.empty())
+        std::printf("Tham so: doc tu %s (conf_high %.2f, conf_low %.2f, conf_new_track %.2f, max_lost_s %.1f)\n",
+                    cfg_path.c_str(), tp.high, tp.low, tp.new_track, tp.max_lost_s);
 
     // Logit nho nhat de diem con co the vuot nguong thap: gop 2 lop bus + truck
     // can it nhat mot lop dat 1 - sqrt(1 - low) (nho hon low cua car)

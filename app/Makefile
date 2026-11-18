@@ -28,7 +28,7 @@ all: $(TARGET)
 $(TARGET): $(OBJS) Makefile
 	$(CXX) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
 
-$(BUILD)/yolo26_video.o: yolo26_video.cpp mjpeg_server.hpp tracker.hpp | $(BUILD)
+$(BUILD)/yolo26_video.o: yolo26_video.cpp mjpeg_server.hpp tracker.hpp config.hpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) -Wall -Wextra -c -o $@ $<
 
 $(BUILD)/tracker.o: tracker.cpp tracker.hpp | $(BUILD)
