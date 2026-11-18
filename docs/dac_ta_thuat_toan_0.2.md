@@ -16,7 +16,7 @@ Chỗ nào ghi **[giả định]** là con số tạm, phải đo lại khi có 
 |---|---|---|
 | 1. Đọc camera, chỉnh méo fisheye sang ảnh trụ 640 điểm ngang (0.1 mục 3.1) | CPU | Chưa làm. Cần hiệu chuẩn bàn cờ với camera thật (giai đoạn 2) |
 | 2. Nhận diện YOLO26s, giữ car, bus, truck | NPU | Xong, 19–26 khung/giây trên video 1080p |
-| 3. Theo dõi, gán ID cho từng xe (mục 2) | CPU | Đang làm |
+| 3. Theo dõi, gán ID cho từng xe (mục 2) | CPU | Xong tạm (18/11/2026), thử lại trên video camera gắn xe ở bước 3d |
 | 4. Đo vị trí theo mét, học kích thước xe (mục 3) | CPU | Chờ bước 1 và thông số camera |
 | 5. Lọc Kalman vị trí, vận tốc tương đối (0.1 mục 3.5) | CPU | Chờ bước 4 |
 | 6. Thời gian tới va chạm bằng độ phình của khung (mục 4) | CPU | Làm được ngay sau bước 3 |
@@ -37,6 +37,7 @@ Mỗi xe một ID cố định. Mọi bước sau đều cần ID: học kích t
   3. Khung chắc còn lại với xe mới thấy ở khung trước, IoU ≥ 0,3.
 - Xe mới cần điểm ≥ 0,5 và phải khớp ở hai khung liên tiếp mới được cấp ID. Việc này loại khung nhầm thoáng qua.
 - Mất dấu quá 1 giây thì xoá (0.1 mục 3.3).
+- **Xe mất dấu khi khung chạm mép ảnh** (camera quét nhanh khi xe máy ôm cua, đưa xe ra ngoài ảnh rồi đưa lại): bỏ ngoại suy vận tốc, giữ khung tại chỗ cũ cho tới khi xe hiện lại hoặc hết 1 giây. Nếu cứ ngoại suy theo vận tốc cũ thì khung dự đoán bay xa hướng quét và xe hiện lại bị cấp ID mới. Trên video Sài Gòn, chiếc SUV bên trái giữ nguyên một ID trong 8,6 giây dù bị văng khỏi mép hai lần. Chưa đo được rủi ro ghép nhầm xe mới vào mép với xe cũ.
 - **Nhãn của xe được bỏ phiếu theo thời gian.** Mỗi khung khớp cộng điểm cho lớp của khung đó, điểm cũ giảm dần. Nhãn xe là lớp có tổng cao nhất, so `car` với nhóm xe lớn (`bus` + `truck`). Việc này sửa lỗi nhãn nhảy car/truck giữa các khung, đã thấy trên video thử (259 khung car, 63 khung truck cho cùng một xe).
 
 ## 3. Đo vị trí và học kích thước xe
@@ -148,6 +149,7 @@ Tất cả để trong một file cấu hình, không viết cứng vào code.
 ## 9. Quyết định đã chốt
 
 - 13/11/2026: model nhận cả car, bus, truck; cảnh báo theo kích thước và khoảng cách, không chỉ theo nhãn. Điểm số gộp bus với truck thành "xe lớn", car tính riêng. (Ghi trong file kế hoạch.)
+- 18/11/2026: chốt tạm bước 3a (theo dõi xe). Thử trên 3000 khung đầu video Sài Gòn: 111 ID, thời gian sống trung vị 1,1 s, còn 4 ca xe gần có vẻ đổi ID (chưa xem từng ca). Số liệu chỉ là ước lượng thô, từ một video quay cầm tay. Thử lại trên video camera gắn xe ở bước 3d rồi mới chỉnh ngưỡng.
 - 14/11/2026: giữ bảng vùng mù của bản 0.1 làm vùng cảnh báo chính; dùng QCVN 33:2024 để xác định vùng nguy hiểm nhất (P0); chốt số đo bằng lưới phấn trên xe thật.
 
 ## 10. Thứ tự làm và cách thử

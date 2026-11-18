@@ -12,3 +12,4 @@ data/
 secrets/
 npu-yolo26/
 build/
+.tmp/
