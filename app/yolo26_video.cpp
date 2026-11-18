@@ -265,6 +265,7 @@ const char *kUsage =
     "  -n <so>       chi chay so khung dau (mac dinh: het video)\n"
     "  -t <nguong>   nguong diem xe, mac dinh 0.4\n"
     "  -c <file>     file tham so (xem params.ini); -t uu tien hon conf_high trong file\n"
+    "  -s <giay>     bat dau tu giay thu may cua file video (khong dung cho camera)\n"
     "  -map          ve ban do nhin tu tren xuong + vung mu len hinh (THU LUONG, met chua hieu chuan)\n"
     "  -v            in tung xe cua moi khung\n"
     "  -rt           gia lap camera: chay theo nhip fps cua video, cham thi bo khung\n"
@@ -280,6 +281,7 @@ int main(int argc, char **argv)
     float thr = 0.4f;
     bool thr_set = false;
     bool map_on = false;
+    double start_s = 0;
     std::string cfg_path;
     bool verbose = false;
     bool realtime = false;
@@ -294,6 +296,7 @@ int main(int argc, char **argv)
         else if (!std::strcmp(argv[i], "-t") && has_val) { thr = (float)std::atof(argv[++i]); thr_set = true; }
         else if (!std::strcmp(argv[i], "-c") && has_val) cfg_path = argv[++i];
         else if (!std::strcmp(argv[i], "-map")) map_on = true;
+        else if (!std::strcmp(argv[i], "-s") && has_val) start_s = std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "-v")) verbose = true;
         else if (!std::strcmp(argv[i], "-rt")) realtime = true;
         else if (!std::strcmp(argv[i], "-http") && has_val) http_port = std::atoi(argv[++i]);
@@ -400,6 +403,15 @@ int main(int argc, char **argv)
     std::printf("Nguon: %s, %dx%d, %.1f fps, %d khung\n", input.c_str(),
                 (int)cap.get(cv::CAP_PROP_FRAME_WIDTH), (int)cap.get(cv::CAP_PROP_FRAME_HEIGHT), src_fps,
                 (int)cap.get(cv::CAP_PROP_FRAME_COUNT));
+    if (start_s > 0) {
+        if (is_camera(input) || src_fps <= 1) {
+            std::fputs("-s chi dung cho file video, bo qua\n", stderr);
+        } else {
+            cap.set(cv::CAP_PROP_POS_FRAMES, std::floor(start_s * src_fps));
+            std::printf("Bat dau tu giay %.1f (khung %.0f); bo theo doi bat dau lai tu dau, ID khong khop log chay tu khung 0\n",
+                        start_s, cap.get(cv::CAP_PROP_POS_FRAMES));
+        }
+    }
 
     // ---- Khoi tao NPU ----
     NpuUint npu;
