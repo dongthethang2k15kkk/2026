@@ -42,19 +42,35 @@ cv::Mat diag(const float (&v)[8], int n)
     return m;
 }
 
-}  // namespace
-
-void ByteTracker::init_track(Track &tr, const Detection &d, double t)
+// Dat lai trang thai Kalman ve khung `box`, van toc 0, do khong chac ban dau nhu xe moi
+void reset_state(Track &tr, const cv::Rect2f &box)
 {
-    tr.kf.init(8, 4, 0, CV_32F);
-    tr.kf.measurementMatrix = cv::Mat::eye(4, 8, CV_32F);
-    const float h = std::max(d.box.height, 1.f);
-    cv::Mat z = box_to_meas(d.box);
+    const float h = std::max(box.height, 1.f);
+    cv::Mat z = box_to_meas(box);
     tr.kf.statePost = cv::Mat::zeros(8, 1, CV_32F);
     z.copyTo(tr.kf.statePost.rowRange(0, 4));
     const float sp = 2 * kStdPos * h, sv = 10 * kStdVel * h;
     const float var[8] = {sp * sp, sp * sp, 1e-4f, sp * sp, sv * sv, sv * sv, 1e-10f, sv * sv};
     tr.kf.errorCovPost = diag(var, 8);
+}
+
+}  // namespace
+
+bool ByteTracker::touches_edge(const cv::Rect2f &b) const
+{
+    if (fw_ <= 0 || fh_ <= 0)
+        return false;
+    const float m = p_.edge_margin * fw_;
+    return b.x <= m || b.y <= m || b.x + b.width >= fw_ - m || b.y + b.height >= fh_ - m;
+}
+
+void ByteTracker::init_track(Track &tr, const Detection &d, double t)
+{
+    tr.kf.init(8, 4, 0, CV_32F);
+    tr.kf.measurementMatrix = cv::Mat::eye(4, 8, CV_32F);
+    reset_state(tr, d.box);
+    tr.det_box = d.box;
+    tr.at_edge = false;
     tr.t_pred = t;
     tr.box = d.box;
     tr.cls = d.cls;
@@ -72,6 +88,10 @@ void ByteTracker::predict(Track &tr, double t)
     const double dtf = (t - tr.t_pred) * kNominalFps;
     if (dtf <= 0)
         return;
+    if (tr.at_edge) {  // xe roi anh o mep: khong ngoai suy, cho xe hien lai tai cho cu
+        tr.t_pred = t;
+        return;
+    }
     cv::Mat F = cv::Mat::eye(8, 8, CV_32F);
     for (int i = 0; i < 4; i++)
         F.at<float>(i, i + 4) = (float)dtf;
@@ -94,6 +114,8 @@ void ByteTracker::correct(Track &tr, const Detection &d, double t)
     tr.kf.measurementNoiseCov = diag(var, 4);
     tr.kf.correct(box_to_meas(d.box));
     tr.box = state_to_box(tr.kf.statePost);
+    tr.det_box = d.box;
+    tr.at_edge = false;
     tr.score = d.score;
     tr.hits++;
     tr.t_last = t;
@@ -195,8 +217,15 @@ void ByteTracker::update(const std::vector<Detection> &dets, double t)
 
     // Danh dau mat dau, xoa xe het han va xe moi khong khop lai
     for (Track &tr : tracks_)
-        if (tr.confirmed && !tr.updated)
+        if (tr.confirmed && !tr.updated) {
+            if (!tr.lost && touches_edge(tr.det_box)) {
+                // Vua mat dau o mep anh: tra khung ve cho cu (predict da day no di 1 buoc), bo van toc
+                tr.at_edge = true;
+                reset_state(tr, tr.det_box);
+                tr.box = tr.det_box;
+            }
             tr.lost = true;
+        }
     auto dead = [&](const Track &tr) {
         if (!tr.confirmed)
             return !tr.updated;

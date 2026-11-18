@@ -457,6 +457,7 @@ int main(int argc, char **argv)
         to_frame(dets, lb, frame.cols, frame.rows);
         // Thoi diem cua khung: -rt/camera theo luc khung den; doc file thuong theo so thu tu khung
         const double t_sec = threaded ? due / 1000.0 : frames / fps_src;
+        tracker.set_frame_size(frame.cols, frame.rows);
         tracker.update(dets, t_sec);
         const std::vector<const Track *> tracks = tracker.active();
         const double t_post = ms_since(t);

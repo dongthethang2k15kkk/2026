@@ -36,6 +36,8 @@ struct Track {
     bool confirmed = false;
     bool updated = false;     // co khop o khung hien tai khong
     bool lost = false;        // da xac nhan nhung khung truoc khong khop
+    cv::Rect2f det_box;       // khung do duoc o lan khop gan nhat (chua loc)
+    bool at_edge = false;     // mat dau khi khung cham mep anh: giu nguyen cho cho toi khi xe hien lai
     cv::KalmanFilter kf;
 };
 
@@ -51,10 +53,16 @@ public:
         float iou_new = 0.3f;     // luot 3
         double max_lost_s = 1.0;  // giu ID khi mat dau
         float vote_decay = 0.9f;  // giam phieu cu moi lan khop
+        // Xe mat dau khi khung cham mep anh: camera quet nhanh co the dua xe ra ngoai roi dua lai,
+        // nen bo ngoai suy van toc va giu khung tai cho cu (dac ta 0.2, muc 6 "chot trang thai").
+        float edge_margin = 0.005f;  // ti le chieu rong anh coi la cham mep
     };
 
     ByteTracker() : ByteTracker(Params()) {}
     explicit ByteTracker(const Params &p) : p_(p) {}
+
+    // Kich thuoc khung hinh (diem anh), de biet khung nao cham mep. Goi truoc update().
+    void set_frame_size(int w, int h) { fw_ = w; fh_ = h; }
 
     // dets: moi khung sau NMS, ke ca khung diem thap. t: thoi diem cua khung hinh (giay).
     void update(const std::vector<Detection> &dets, double t);
@@ -75,7 +83,10 @@ private:
     void predict(Track &tr, double t);
     void correct(Track &tr, const Detection &d, double t);
 
+    bool touches_edge(const cv::Rect2f &b) const;
+
     Params p_;
+    int fw_ = 0, fh_ = 0;  // 0: chua biet kich thuoc, khong xet mep
     std::vector<Track> tracks_;
     int next_id_ = 1;
     bool first_frame_ = true;
