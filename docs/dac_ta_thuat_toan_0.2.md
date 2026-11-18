@@ -149,6 +149,7 @@ Tất cả để trong một file cấu hình, không viết cứng vào code.
 ## 9. Quyết định đã chốt
 
 - 13/11/2026: model nhận cả car, bus, truck; cảnh báo theo kích thước và khoảng cách, không chỉ theo nhãn. Điểm số gộp bus với truck thành "xe lớn", car tính riêng. (Ghi trong file kế hoạch.)
+- 19/11/2026: chốt tạm bước 3e ở mức thử luồng. Bản đồ nhìn từ trên xuống dựng từ cạnh dưới khung xe (0.1 mục 3.4a) với độ cao camera 0,85 m, góc nhìn và đường chân trời giả định, kích thước xe theo nhãn. Trên video Sài Gòn với tham số trình diễn (`app/params_demo_saigon.ini`) 82% lượt xe có vị trí; với tham số mặc định chỉ 9% vì đường chân trời thật nằm cao. Số mét chưa đúng, phải hiệu chuẩn camera thật. Xe chạy ngang hông (khung chạm mép ảnh) không có trên bản đồ. Người dùng xem bằng mắt thấy ổn; chưa đo.
 - 18/11/2026: chốt tạm bước 3a (theo dõi xe). Thử trên 3000 khung đầu video Sài Gòn: 111 ID, thời gian sống trung vị 1,1 s, còn 4 ca xe gần có vẻ đổi ID (chưa xem từng ca). Số liệu chỉ là ước lượng thô, từ một video quay cầm tay. Thử lại trên video camera gắn xe ở bước 3d rồi mới chỉnh ngưỡng.
 - 14/11/2026: giữ bảng vùng mù của bản 0.1 làm vùng cảnh báo chính; dùng QCVN 33:2024 để xác định vùng nguy hiểm nhất (P0); chốt số đo bằng lưới phấn trên xe thật.
 
@@ -160,5 +161,5 @@ Tất cả để trong một file cấu hình, không viết cứng vào code.
 | 3b | Độ phình và τ (thay đổi 2) | Video Sài Gòn: τ có giảm đều khi tiến lại gần xe phía trước không |
 | 3c | Đo vị trí, học H (thay đổi 1) | Cần camera thật đã hiệu chuẩn; tạm thử với thông số giả định |
 | 3d | Vùng mù, mức 0–3, chốt trạng thái (thay đổi 4) | Video quay trên xe thật, đối chiếu với nhãn người xem |
-| 3e | Vẽ vùng mù, mức, bản đồ nhìn từ trên xuống lên luồng hình xem trực tiếp | Song song với 3b–3d |
+| 3e | Vẽ vùng mù, mức, bản đồ nhìn từ trên xuống lên luồng hình xem trực tiếp | Song song với 3b–3d. Xong tạm (19/11/2026): có bản đồ và vùng P, T, S, góc sau ô tô con (`-map`), thử luồng. Chưa có mức 0–3 (thuộc 3d), chưa vẽ vùng lên ảnh camera, số mét chưa hiệu chuẩn |
 | sau | Dòng quang học (thay đổi 3) | Nếu còn thời gian |
