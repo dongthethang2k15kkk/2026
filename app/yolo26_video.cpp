@@ -227,7 +227,10 @@ void draw(cv::Mat &img, const std::vector<const Track *> &tracks, double fps)
         const cv::Scalar &color = kVehicleColors[tr->cls];
         cv::rectangle(img, tr->box, color, 2);
         char text[64];
-        std::snprintf(text, sizeof(text), "#%d %s %.0f%%", tr->id, kVehicleNames[tr->cls], tr->score * 100.f);
+        int len = std::snprintf(text, sizeof(text), "#%d %s %.0f%%", tr->id, kVehicleNames[tr->cls],
+                                tr->score * 100.f);
+        if (tr->tau_valid && len > 0 && len < (int)sizeof(text))
+            std::snprintf(text + len, sizeof(text) - len, " tau %.1fs", tr->tau);
         int base = 0;
         cv::Size ts = cv::getTextSize(text, cv::FONT_HERSHEY_SIMPLEX, 0.6, 1, &base);
         cv::Point org((int)tr->box.x, std::max((int)tr->box.y - ts.height - base, 0));
@@ -480,10 +483,13 @@ int main(int argc, char **argv)
 
         if (verbose) {
             std::printf("khung %d (%.2f s): %zu xe", frames, t_sec, tracks.size());
-            for (const Track *tr : tracks)
+            for (const Track *tr : tracks) {
                 std::printf(" | #%d %s %.0f%% [%.0f,%.0f,%.0f,%.0f]", tr->id, kVehicleNames[tr->cls],
                             tr->score * 100.f, tr->box.x, tr->box.y, tr->box.x + tr->box.width,
                             tr->box.y + tr->box.height);
+                if (tr->tau_valid)
+                    std::printf(" tau=%.2f", tr->tau);
+            }
             std::printf("\n");
         }
 

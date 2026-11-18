@@ -14,6 +14,8 @@
 #include <opencv2/core.hpp>
 #include <opencv2/video/tracking.hpp>
 
+#include <deque>
+#include <utility>
 #include <vector>
 
 // Lop xe dung chung: 0 car, 1 bus, 2 truck
@@ -38,6 +40,10 @@ struct Track {
     bool lost = false;        // da xac nhan nhung khung truoc khong khop
     cv::Rect2f det_box;       // khung do duoc o lan khop gan nhat (chua loc)
     bool at_edge = false;     // mat dau khi khung cham mep anh: giu nguyen cho cho toi khi xe hien lai
+    // Thoi gian toi va cham tu do phinh cua khung (dac ta 0.2, muc 4): tau = h / (dh/dt)
+    std::deque<std::pair<double, float>> h_hist;  // (thoi diem, ln chieu cao khung sau loc), cac khung thay tron chieu cao
+    float tau = 0.f;          // giay, chi co nghia khi tau_valid
+    bool tau_valid = false;
     cv::KalmanFilter kf;
 };
 
@@ -56,6 +62,11 @@ public:
         // Xe mat dau khi khung cham mep anh: camera quet nhanh co the dua xe ra ngoai roi dua lai,
         // nen bo ngoai suy van toc va giu khung tai cho cu (dac ta 0.2, muc 6 "chot trang thai").
         float edge_margin = 0.005f;  // ti le chieu rong anh coi la cham mep
+        // Thoi gian toi va cham tau: hoi quy tuyen tinh ln(chieu cao khung) theo thoi gian
+        double tau_window_s = 0.5;    // cua so (dac ta muc 4)
+        int tau_min_samples = 4;      // it nhat bay nhieu khung trong cua so
+        double tau_min_span_s = 0.25; // va cach nhau it nhat bay nhieu giay
+        float tau_max_s = 30.f;       // tau lon hon muc nay coi nhu khong tien lai (doc do doc be, do nhieu)
     };
 
     ByteTracker() : ByteTracker(Params()) {}
@@ -84,6 +95,7 @@ private:
     void correct(Track &tr, const Detection &d, double t);
 
     bool touches_edge(const cv::Rect2f &b) const;
+    void update_tau(Track &tr, double t);
 
     Params p_;
     int fw_ = 0, fh_ = 0;  // 0: chua biet kich thuoc, khong xet mep

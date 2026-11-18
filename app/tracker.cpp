@@ -64,6 +64,48 @@ bool ByteTracker::touches_edge(const cv::Rect2f &b) const
     return b.x <= m || b.y <= m || b.x + b.width >= fw_ - m || b.y + b.height >= fh_ - m;
 }
 
+// tau = h / (dh/dt) = 1 / (d ln h / dt). Chi dung cac khung thay tron chieu cao xe (canh tren va canh
+// duoi khong cham mep anh); khung cham mep thi bo lich su cu vi chieu cao bi cat.
+void ByteTracker::update_tau(Track &tr, double t)
+{
+    tr.tau_valid = false;
+    const float m = p_.edge_margin * fw_;
+    const bool full_height = fw_ <= 0 || fh_ <= 0 || (tr.box.y > m && tr.box.y + tr.box.height < fh_ - m);
+    if (!full_height) {
+        tr.h_hist.clear();
+        return;
+    }
+    tr.h_hist.emplace_back(t, std::log(std::max(tr.box.height, 1.f)));
+    while (t - tr.h_hist.front().first > p_.tau_window_s)
+        tr.h_hist.pop_front();
+    const int n = (int)tr.h_hist.size();
+    if (n < p_.tau_min_samples || t - tr.h_hist.front().first < p_.tau_min_span_s)
+        return;
+
+    double mt = 0, my = 0;
+    for (const auto &s : tr.h_hist) {
+        mt += s.first;
+        my += s.second;
+    }
+    mt /= n;
+    my /= n;
+    double sxy = 0, sxx = 0;
+    for (const auto &s : tr.h_hist) {
+        sxy += (s.first - mt) * (s.second - my);
+        sxx += (s.first - mt) * (s.first - mt);
+    }
+    if (sxx <= 0)
+        return;
+    const double slope = sxy / sxx;  // 1/giay
+    if (slope <= 0)
+        return;  // khung khong phinh: xe khong tien lai
+    const double tau = 1.0 / slope;
+    if (tau > p_.tau_max_s)
+        return;
+    tr.tau = (float)tau;
+    tr.tau_valid = true;
+}
+
 void ByteTracker::init_track(Track &tr, const Detection &d, double t)
 {
     tr.kf.init(8, 4, 0, CV_32F);
@@ -81,6 +123,8 @@ void ByteTracker::init_track(Track &tr, const Detection &d, double t)
     tr.t_last = t;
     tr.updated = true;
     tr.lost = false;
+    tr.h_hist.clear();
+    update_tau(tr, t);
 }
 
 void ByteTracker::predict(Track &tr, double t)
@@ -121,6 +165,7 @@ void ByteTracker::correct(Track &tr, const Detection &d, double t)
     tr.t_last = t;
     tr.updated = true;
     tr.lost = false;
+    update_tau(tr, t);
 
     for (float &v : tr.votes)
         v *= p_.vote_decay;
