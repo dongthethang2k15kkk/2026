@@ -30,6 +30,9 @@ public:
         int n = 0;
         while (std::getline(f, line)) {
             n++;
+            // Notepad cua Windows them BOM UTF-8 vao dau file, bo di de ten dau tien khong bi dinh ky tu la
+            if (n == 1 && line.compare(0, 3, "\xEF\xBB\xBF") == 0)
+                line.erase(0, 3);
             const size_t hash = line.find('#');
             if (hash != std::string::npos)
                 line.erase(hash);
