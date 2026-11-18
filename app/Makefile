@@ -21,14 +21,17 @@ CXXFLAGS += -O2 -std=c++14 -I$(NPU_DIR) -I$(NPU_DIR)/include $(OPENCV_CFLAGS)
 LDFLAGS  += -L$(NPU_LIB) -Wl,--disable-new-dtags,-rpath,'$$ORIGIN/../$(NPU_LIB)'
 LDLIBS   += $(OPENCV_LIBS) -lNBGlinker -lVIPhal -lm -ldl -lpthread
 
-OBJS := $(BUILD)/yolo26_video.o $(BUILD)/mjpeg_server.o $(BUILD)/tracker.o $(BUILD)/npulib.o $(BUILD)/npu_util.o
+OBJS := $(BUILD)/yolo26_video.o $(BUILD)/mjpeg_server.o $(BUILD)/tracker.o $(BUILD)/blindzone.o $(BUILD)/npulib.o $(BUILD)/npu_util.o
 
 all: $(TARGET)
 
 $(TARGET): $(OBJS) Makefile
 	$(CXX) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
 
-$(BUILD)/yolo26_video.o: yolo26_video.cpp mjpeg_server.hpp tracker.hpp config.hpp | $(BUILD)
+$(BUILD)/yolo26_video.o: yolo26_video.cpp mjpeg_server.hpp tracker.hpp config.hpp blindzone.hpp | $(BUILD)
+	$(CXX) $(CXXFLAGS) -Wall -Wextra -c -o $@ $<
+
+$(BUILD)/blindzone.o: blindzone.cpp blindzone.hpp tracker.hpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) -Wall -Wextra -c -o $@ $<
 
 $(BUILD)/tracker.o: tracker.cpp tracker.hpp | $(BUILD)

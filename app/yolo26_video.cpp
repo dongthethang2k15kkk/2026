@@ -42,6 +42,7 @@
 
 #include "mjpeg_server.hpp"
 #include "npulib.h"
+#include "blindzone.hpp"
 #include "config.hpp"
 #include "tracker.hpp"
 
@@ -264,6 +265,7 @@ const char *kUsage =
     "  -n <so>       chi chay so khung dau (mac dinh: het video)\n"
     "  -t <nguong>   nguong diem xe, mac dinh 0.4\n"
     "  -c <file>     file tham so (xem params.ini); -t uu tien hon conf_high trong file\n"
+    "  -map          ve ban do nhin tu tren xuong + vung mu len hinh (THU LUONG, met chua hieu chuan)\n"
     "  -v            in tung xe cua moi khung\n"
     "  -rt           gia lap camera: chay theo nhip fps cua video, cham thi bo khung\n"
     "  -http <cong>  xem truc tiep bang trinh duyet, vd. -http 8080 (cho mo trinh duyet roi moi chay)\n";
@@ -277,6 +279,7 @@ int main(int argc, char **argv)
     int max_frames = 0;
     float thr = 0.4f;
     bool thr_set = false;
+    bool map_on = false;
     std::string cfg_path;
     bool verbose = false;
     bool realtime = false;
@@ -290,6 +293,7 @@ int main(int argc, char **argv)
         else if (!std::strcmp(argv[i], "-n") && has_val) max_frames = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "-t") && has_val) { thr = (float)std::atof(argv[++i]); thr_set = true; }
         else if (!std::strcmp(argv[i], "-c") && has_val) cfg_path = argv[++i];
+        else if (!std::strcmp(argv[i], "-map")) map_on = true;
         else if (!std::strcmp(argv[i], "-v")) verbose = true;
         else if (!std::strcmp(argv[i], "-rt")) realtime = true;
         else if (!std::strcmp(argv[i], "-http") && has_val) http_port = std::atoi(argv[++i]);
@@ -326,6 +330,36 @@ int main(int argc, char **argv)
     cfg.get("tau_min_samples", tp.tau_min_samples);
     cfg.get("tau_min_span_s", tp.tau_min_span_s);
     cfg.get("tau_max_s", tp.tau_max_s);
+    ZoneParams zp;
+    cfg.get("cam_height_m", zp.cam_height_m);
+    cfg.get("cam_hfov_deg", zp.cam_hfov_deg);
+    cfg.get("horizon_frac", zp.horizon_frac);
+    cfg.get("moto_half_width_m", zp.moto_half_width_m);
+    cfg.get("len_truck_m", zp.len_truck_m);
+    cfg.get("len_bus_m", zp.len_bus_m);
+    cfg.get("len_car_m", zp.len_car_m);
+    cfg.get("wid_large_m", zp.wid_large_m);
+    cfg.get("wid_car_m", zp.wid_car_m);
+    cfg.get("zone_p_s_min", zp.p_s_min);
+    cfg.get("zone_p_g_max", zp.p_g_max);
+    cfg.get("zone_t_trim", zp.t_trim);
+    cfg.get("zone_t_g_max", zp.t_g_max);
+    cfg.get("zone_s_s_min", zp.s_s_min);
+    cfg.get("zone_s_margin", zp.s_margin);
+    cfg.get("zone_car_s_min", zp.car_s_min);
+    cfg.get("zone_car_s_max", zp.car_s_max);
+    cfg.get("zone_car_g_max", zp.car_g_max);
+    cfg.get("map_z_max", zp.map_z_max);
+    cfg.get("map_z_min", zp.map_z_min);
+    cfg.get("map_half_x", zp.map_half_x);
+    if (!(zp.cam_height_m > 0.f) || !(zp.cam_hfov_deg > 20.f && zp.cam_hfov_deg < 180.f) ||
+        !(zp.horizon_frac > 0.f && zp.horizon_frac < 1.f) || !(zp.map_z_max > zp.map_z_min) ||
+        !(zp.map_half_x > 0.f) || !(zp.len_truck_m > 0.f && zp.len_bus_m > 0.f && zp.len_car_m > 0.f) ||
+        !(zp.wid_large_m > 0.f && zp.wid_car_m > 0.f)) {
+        std::fputs("Loi tham so ban do: cam_height_m > 0, 20 < cam_hfov_deg < 180, 0 < horizon_frac < 1, "
+                   "map_z_max > map_z_min, map_half_x > 0, kich thuoc xe > 0\n", stderr);
+        return 1;
+    }
     if (thr_set)
         tp.high = thr;
     // Khong ghi conf_new_track thi lay theo nguong khung chac, nhu truoc
@@ -347,6 +381,7 @@ int main(int argc, char **argv)
         return 1;
     }
     ByteTracker tracker(tp);
+    BlindZoneMap zmap(zp);
     if (!cfg_path.empty())
         std::printf("Tham so: doc tu %s (conf_high %.2f, conf_low %.2f, conf_new_track %.2f, max_lost_s %.1f)\n",
                     cfg_path.c_str(), tp.high, tp.low, tp.new_track, tp.max_lost_s);
@@ -528,6 +563,10 @@ int main(int argc, char **argv)
         if (!tracks.empty())
             frames_with_veh++;
 
+        std::vector<VehiclePose> poses;
+        if (map_on)
+            poses = zmap.locate(tracks, frame.cols, frame.rows);
+
         if (verbose) {
             std::printf("khung %d (%.2f s): %zu xe", frames, t_sec, tracks.size());
             for (const Track *tr : tracks) {
@@ -536,6 +575,13 @@ int main(int argc, char **argv)
                             tr->box.y + tr->box.height);
                 if (tr->tau_valid)
                     std::printf(" tau=%.2f", tr->tau);
+                for (const VehiclePose &v : poses)
+                    if (v.id == tr->id) {  // thu luong: met chua hieu chuan
+                        std::printf(" Z=%.1f X=%.1f", v.z_rear, v.x_center);
+                        for (int z = 0; z < ZONE_COUNT; z++)
+                            if (v.in_zone[z])
+                                std::printf(" trong:%s", BlindZoneMap::zone_name(z));
+                    }
             }
             std::printf("\n");
         }
@@ -543,11 +589,16 @@ int main(int argc, char **argv)
         t = Clock::now();
         if (http_port > 0) {
             draw(frame, tracks, fps_now);
+            if (map_on)
+                zmap.draw(frame, poses);
             server.publish(frame);
         }
         if (!out_path.empty()) {
-            if (http_port <= 0)
+            if (http_port <= 0) {
                 draw(frame, tracks, fps_now);
+                if (map_on)
+                    zmap.draw(frame, poses);
+            }
             if (!writer.isOpened()) {
                 const double fps = src_fps > 1 ? src_fps : 25.0;
                 if (!writer.open(out_path, cv::VideoWriter::fourcc('m', 'p', '4', 'v'), fps, frame.size())) {
