@@ -58,8 +58,10 @@ public:
 
     ~CameraSource();
 
-    // Mo nguon (camera: lan dau phai mo duoc, de bao loi cau hinh som). Sai thi ghi *err.
+    // Mo nguon. File mo khong duoc thi tra false va ghi *err.
+    // Camera mo khong duoc van tra true (opened() = false): luong doc se thu lai lien tuc.
     bool open(const CameraConfig &cfg, std::string *err);
+    bool opened() { return cap_.isOpened(); }  // chi goi truoc start()
     // Bat dau dem gio va chay luong doc (neu can). Goi ngay truoc vong xu ly.
     void start();
     // Lay khung tiep theo. Camera: cho toi da timeout_ms, khong co khung thi TIMEOUT.

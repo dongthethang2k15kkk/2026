@@ -69,8 +69,11 @@ bool CameraSource::open(const CameraConfig &cfg, std::string *err)
     if (cfg.url.rfind("rtsp://", 0) == 0)
         setenv("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp", 0);
 
-    if (!open_capture(err))
-        return false;
+    if (!open_capture(err)) {
+        // Camera that: tren xe camera IP thuong khoi dong cham hon Pi. Khong thoat, luong doc
+        // se thu lai lien tuc (cam_ok = false trong luc cho). File thi bao loi ngay.
+        return live_;
+    }
     width_ = (int)cap_.get(cv::CAP_PROP_FRAME_WIDTH);
     height_ = (int)cap_.get(cv::CAP_PROP_FRAME_HEIGHT);
     fps_ = cap_.get(cv::CAP_PROP_FPS);
@@ -86,7 +89,7 @@ bool CameraSource::open(const CameraConfig &cfg, std::string *err)
 void CameraSource::start()
 {
     t0_ = Clock::now();
-    last_ok_ns_ = now_ns();
+    last_ok_ns_ = cap_.isOpened() ? now_ns() : 0;  // chua mo duoc camera: cam_ok = false ngay
     if (live_)
         reader_ = std::thread(&CameraSource::reader_live, this);
     else if (cfg_.realtime)

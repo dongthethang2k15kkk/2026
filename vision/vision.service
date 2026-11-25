@@ -1,0 +1,20 @@
+# systemd: tu chay vision khi Pi khoi dong, tu chay lai neu chet.
+# Cai (mot lan):
+#   sudo cp vision.service /etc/systemd/system/atgt-vision.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now atgt-vision
+# Xem log:    journalctl -u atgt-vision -f
+# Dung han:   sudo systemctl disable --now atgt-vision
+[Unit]
+Description=ATGT vision: camera + YOLO26 NPU + theo doi xe
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=orangepi
+WorkingDirectory=/home/orangepi/ATGT2026/MAIN/vision
+ExecStart=/home/orangepi/ATGT2026/MAIN/vision/chay_xe.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

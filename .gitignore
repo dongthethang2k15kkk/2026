@@ -13,3 +13,6 @@ secrets/
 npu-yolo26/
 build/
 .tmp/
+
+# anh chup thu tu vision/tools/testcam.py
+camera_test.jpg

@@ -178,11 +178,6 @@ int main(int argc, char **argv)
         cc.url = input;
     cc.realtime = realtime;
     cc.start_s = start_s;
-    if (cc.url.empty()) {
-        std::fputs("Thieu nguon video: dung -i hoac ghi camera_url trong file -c (vd. ../config/camera.ini)\n", stderr);
-        std::fputs(kUsage, stderr);
-        return 1;
-    }
     if (thr_set)
         tp.high = thr;
     // Khong ghi conf_new_track thi lay theo nguong khung chac, nhu truoc
@@ -199,6 +194,11 @@ int main(int argc, char **argv)
     }
     if (cfg_bad)
         return 1;
+    if (cc.url.empty()) {
+        std::fputs("Thieu nguon video: dung -i hoac ghi camera_url trong file -c (vd. ../config/camera.ini)\n", stderr);
+        std::fputs(kUsage, stderr);
+        return 1;
+    }
     if (!(tp.low > 0.f && tp.low < tp.high && tp.high < 1.f) || tp.new_track < tp.high || tp.new_track >= 1.f ||
         !(tp.iou_high > 0.f && tp.iou_high <= 1.f) || !(tp.iou_low > 0.f && tp.iou_low <= 1.f) ||
         !(tp.iou_new > 0.f && tp.iou_new <= 1.f) || tp.max_lost_s <= 0 || !(tp.vote_decay > 0.f && tp.vote_decay <= 1.f) ||
@@ -238,8 +238,13 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    std::printf("Nguon: %s, %dx%d, %.1f fps, %ld khung\n", cc.url.c_str(), cam.width(), cam.height(), cam.fps(),
-                cam.frame_count());
+    if (cam.opened() && !cam.live())
+        std::printf("Nguon: %s, %dx%d, %.1f fps, %ld khung\n", cc.url.c_str(), cam.width(), cam.height(), cam.fps(),
+                    cam.frame_count());
+    else if (cam.opened())
+        std::printf("Nguon: camera %s, %dx%d, %.1f fps\n", cc.url.c_str(), cam.width(), cam.height(), cam.fps());
+    else
+        std::printf("Nguon: %s, CHUA MO DUOC camera (chua khoi dong xong?), se thu lai lien tuc\n", cc.url.c_str());
     if (cc.start_s > 0) {
         if (cam.fps() <= 1)
             std::fputs("-s chi dung cho file video, bo qua\n", stderr);
