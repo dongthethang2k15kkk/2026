@@ -1,7 +1,9 @@
 """Gui / nhan goi tin giua cac module tren Pi. Quy tac: MAIN/quytac.md.
 
-Moi goi la mot dong JSON qua UDP 127.0.0.1, cong va dinh dang lay tu <module>/hop_dong.py.
-Do tren Pi: ~0,1 ms cho goi 15 xe.
+Moi goi la mot dong JSON, gui MULTICAST noi bo (nhom 239.255.0.1, chi trong Pi, TTL 0) toi cong
+cua luong. Cong va dinh dang lay tu <module>/hop_dong.py.
+  - Bao nhieu tien trinh nghe cung mot luong cung duoc, ai can thi tu tao Subscriber, khong can hoi ai.
+  - Do tren Pi: 3 ben nghe cung luc, moi ben du 2000/2000 goi, tre ~0,03 ms.
 
 Ben gui (chay o thu muc MAIN):
 
@@ -22,9 +24,10 @@ Ben nhan:
         ...  # KHONG biet tinh hinh: bao loi, khong duoc coi la an toan
 
 Lenh (chay o thu muc MAIN):
-    python3 -m common.bus bang                   # bang cong + tan so cua moi module
-    python3 -m common.bus nghe <module>          # in goi dang gui
-    python3 -m common.bus kiem_tra <module> [giay]   # kiem dinh dang + tan so goi dang gui
+    python3 -m common.bus bang                   # bang moi luong (cong, tan so, truong) + cong con trong
+    python3 -m common.bus nghe <luong>           # in goi dang gui
+    python3 -m common.bus kiem_tra <luong> [giay]    # kiem dinh dang + tan so goi dang gui
+  (nghe / kiem_tra chay song song voi chuong trinh that duoc, khong lam mat goi cua ai)
 """
 import json
 import logging
@@ -36,8 +39,30 @@ import time
 
 from common import hop_dong
 
-HOST = "127.0.0.1"
+import struct
+
+NHOM = "239.255.0.1"     # nhom multicast cua du an (vision C++ dung cung so nay: udp_publisher.cpp)
+LO = "127.0.0.1"         # chi gui/nhan qua loopback, goi khong ra Wi-Fi/LAN
 LOG_DIR = os.path.join(hop_dong.MAIN, "logs")
+
+
+def _socket_gui():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(LO))
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 0)
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
+    s.setblocking(False)
+    return s
+
+
+def _socket_nghe(cong):
+    """Nhieu tien trinh cung nghe mot cong duoc (SO_REUSEADDR + multicast): moi ben nhan du."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind((NHOM, cong))
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                 struct.pack("4s4s", socket.inet_aton(NHOM), socket.inet_aton(LO)))
+    return s
 
 
 def _logger(src):
@@ -66,14 +91,13 @@ class Publisher:
     def __init__(self, src):
         self.hd = hop_dong.doc(src)
         self.src = src
-        self.addr = (HOST, self.hd["cong"])
+        self.addr = (NHOM, self.hd["cong"])
         self.seq = 0
         self.so_goi_sai = 0
         self.strict = os.environ.get("ATGT_STRICT") == "1"
         self.log = _logger(src)
         self._da_bao = {}  # loi -> [lan ghi cuoi, so lan lap tu do]
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.setblocking(False)
+        self.sock = _socket_gui()
 
     def send(self, fields):
         """Tra True neu goi dung hop dong (da gui), False neu sai (khong gui)."""
@@ -108,13 +132,13 @@ class Publisher:
 
 
 class Subscriber:
-    """Nghe cong cua module src. recv() tra goi moi nhat dang cho, bo qua goi cu hon."""
+    """Nghe luong src. recv() tra goi moi nhat dang cho, bo qua goi cu hon.
+    Ghi luong minh nghe vao muc "Dau vao" trong README cua module minh."""
 
     def __init__(self, src):
         self.hd = hop_dong.doc(src)
         self.src = src
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.bind((HOST, self.hd["cong"]))
+        self.sock = _socket_nghe(self.hd["cong"])
 
     def recv(self, timeout=None):
         """Cho toi da timeout giay (0 = khong cho). Tra dict hoac None. Goi hong (khong phai JSON) bi bo qua."""
@@ -141,7 +165,7 @@ class Subscriber:
         return time.monotonic() - msg["t"]
 
     def mat(self, msg):
-        """True neu khong co goi hoac goi da qua het_han_s cua hop dong: coi nhu mat module."""
+        """True neu khong co goi hoac goi da qua het_han_s cua hop dong: coi nhu mat luong."""
         return msg is None or self.tuoi(msg) > self.hd["het_han_s"]
 
     def close(self):
@@ -150,15 +174,16 @@ class Subscriber:
 
 # ---------------------------------------------------------------- lenh dong lenh
 def _bang():
-    print(f"{'module':10} {'cong':>5} {'v':>2} {'gui >= Hz':>9} {'het han s':>9}  truong")
-    for src, hd in hop_dong.tat_ca().items():
-        print(f"{src:10} {hd['cong']:>5} {hd['v']:>2} {hd['tan_so_hz']:>9} {hd['het_han_s']:>9}  "
+    print(f"{'luong':16} {'cong':>5} {'v':>2} {'gui >= Hz':>9} {'het han s':>9}  truong")
+    for src, hd in sorted(hop_dong.tat_ca().items(), key=lambda x: x[1]["cong"]):
+        print(f"{src:16} {hd['cong']:>5} {hd['v']:>2} {hd['tan_so_hz']:>9} {hd['het_han_s']:>9}  "
               f"{', '.join(hd['truong'])}")
+    print(f"\nCong con trong cho luong moi: {hop_dong.cong_trong()}")
 
 
 def _nghe(src):
     sub = Subscriber(src)
-    print(f"Dang nghe {src} tren UDP {HOST}:{sub.hd['cong']} (Ctrl+C de thoat)")
+    print(f"Dang nghe {src} (cong {sub.hd['cong']}) (Ctrl+C de thoat)")
     try:
         while True:
             msg = sub.recv(timeout=2.0)
@@ -173,11 +198,7 @@ def _nghe(src):
 def _kiem_tra(src, giay):
     """Nghe that, kiem tung goi: dinh dang, tan so, khoang trong lon nhat, mat goi (seq)."""
     hd = hop_dong.doc(src)
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        sock.bind((HOST, hd["cong"]))
-    except OSError:
-        sys.exit(f"Cong {hd['cong']} dang co chuong trinh khac nghe (dung no truoc khi kiem tra)")
+    sock = _socket_nghe(hd["cong"])
     print(f"Kiem tra {src}: cong {hd['cong']}, can >= {hd['tan_so_hz']} goi/s, "
           f"khong trong qua {hd['het_han_s']} s. Nghe {giay:.0f} s...")
     sock.settimeout(0.1)

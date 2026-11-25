@@ -1,13 +1,14 @@
-"""Doc va kiem hop dong goi tin cua cac module.
+"""Doc va kiem hop dong cac luong tin. Quy tac: MAIN/quytac.md.
 
-Moi module gui goi tin co file <module>/hop_dong.py khai bao:
+Moi LUONG tin (mot loai goi, mot cong) co mot hop dong. Module nao gui luong nao thi khai bao
+trong <module>/hop_dong.py cua chinh no. Mot module gui mot luong:
 
     HOP_DONG = {
-        "src": "gps",          # trung ten thu muc
+        "src": "gps",          # ten luong: trung ten thu muc, hoac <thu_muc>_<ten>
         "v": 1,                # phien ban, doi nghia/xoa truong thi tang
-        "cong": 5602,          # cong UDP 127.0.0.1, moi module mot cong
+        "cong": 5602,          # cong UDP rieng cua luong (lay cong trong: python3 -m common.bus bang)
         "tan_so_hz": 5,        # gui DEU it nhat bay nhieu goi/giay, ke ca khi khong co gi moi
-        "het_han_s": 1.0,      # ben nhan: qua bay nhieu giay khong co goi moi = mat module
+        "het_han_s": 1.0,      # ben nhan: qua bay nhieu giay khong co goi moi = mat luong
         "truong": {            # cac truong rieng (v, src, seq, t do bus.py tu them)
             "ok": bool,
             "lat": (float, None),          # tuple: mot trong cac kieu
@@ -15,6 +16,8 @@ Moi module gui goi tin co file <module>/hop_dong.py khai bao:
             "anh": [int],
         },
     }
+
+Module gui nhieu luong: HOP_DONG = [ {...src "vision"...}, {...src "vision_bien_bao"...} ].
 
 Kieu: bool, int, float (nhan ca so nguyen), str, None, [mau], {ten: kieu}.
 Moi truong khai bao deu BAT BUOC co mat (co the la None neu kieu cho phep).
@@ -24,41 +27,64 @@ import os
 
 MAIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TRUONG_CHUNG = {"v": int, "src": str, "seq": int, "t": float}
+CONG_DAU = 5601   # cong cua cac luong bat dau tu day
 
-_cache = {}
+_bang = None      # {src: hop dong}, nap mot lan
 
 
-def doc(src):
-    """Hop dong cua module src (dict). Khong co thi KeyError."""
-    if src not in _cache:
-        path = os.path.join(MAIN, src, "hop_dong.py")
-        if not os.path.isfile(path):
-            raise KeyError(f"module '{src}' chua co {src}/hop_dong.py")
-        spec = importlib.util.spec_from_file_location(f"_hop_dong_{src}", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        hd = mod.HOP_DONG
-        if hd.get("src") != src:
-            raise ValueError(f"{path}: HOP_DONG['src'] phai la '{src}'")
+def _nap_thu_muc(name):
+    path = os.path.join(MAIN, name, "hop_dong.py")
+    spec = importlib.util.spec_from_file_location(f"_hop_dong_{name}", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    ds = mod.HOP_DONG if isinstance(mod.HOP_DONG, list) else [mod.HOP_DONG]
+    for hd in ds:
+        src = hd.get("src", "")
+        if src != name and not src.startswith(name + "_"):
+            raise ValueError(f"{path}: ten luong '{src}' phai la '{name}' hoac '{name}_<ten>'")
         for k in ("v", "cong", "tan_so_hz", "het_han_s", "truong"):
             if k not in hd:
-                raise ValueError(f"{path}: thieu '{k}'")
-        _cache[src] = hd
-    return _cache[src]
+                raise ValueError(f"{path}: luong '{src}' thieu '{k}'")
+        if "ok" not in hd["truong"]:
+            raise ValueError(f"{path}: luong '{src}' phai co truong 'ok' (quytac.md muc 3)")
+    return ds
 
 
 def tat_ca():
-    """{src: hop dong} cua moi thu muc trong MAIN co hop_dong.py. Kiem cong khong trung."""
-    out = {}
-    for name in sorted(os.listdir(MAIN)):
-        if name != "common" and os.path.isfile(os.path.join(MAIN, name, "hop_dong.py")):
-            out[name] = doc(name)
-    cong = {}
-    for src, hd in out.items():
-        if hd["cong"] in cong:
-            raise ValueError(f"cong {hd['cong']} bi trung: {cong[hd['cong']]} va {src}")
-        cong[hd["cong"]] = src
-    return out
+    """{src: hop dong} cua moi luong trong moi <thu muc>/hop_dong.py. Kiem ten va cong khong trung."""
+    global _bang
+    if _bang is None:
+        out, cong = {}, {}
+        for name in sorted(os.listdir(MAIN)):
+            if name == "common" or not os.path.isfile(os.path.join(MAIN, name, "hop_dong.py")):
+                continue
+            for hd in _nap_thu_muc(name):
+                if hd["src"] in out:
+                    raise ValueError(f"luong '{hd['src']}' khai bao 2 lan")
+                if hd["cong"] in cong:
+                    raise ValueError(f"cong {hd['cong']} bi trung: '{cong[hd['cong']]}' va '{hd['src']}'")
+                out[hd["src"]] = hd
+                cong[hd["cong"]] = hd["src"]
+        _bang = out
+    return _bang
+
+
+def doc(src):
+    """Hop dong cua luong src (dict). Khong co thi KeyError."""
+    b = tat_ca()
+    if src not in b:
+        raise KeyError(f"chua co luong '{src}': khai bao trong <thu_muc>/hop_dong.py "
+                       f"(co: {', '.join(sorted(b))})")
+    return b[src]
+
+
+def cong_trong():
+    """Cong nho nhat chua luong nao dung, tu CONG_DAU."""
+    dung = {hd["cong"] for hd in tat_ca().values()}
+    c = CONG_DAU
+    while c in dung:
+        c += 1
+    return c
 
 
 def _ten_kieu(k):

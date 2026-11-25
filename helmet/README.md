@@ -1,6 +1,7 @@
 # helmet — mũ bảo hiểm đã cài quai chưa
 
 ESP32-C3 trên mũ đọc cảm biến quai và gửi qua BLE. Trên Pi, `helmet_receiver` nhận BLE rồi gửi trạng thái mũ cho output.
+Sản phẩm dùng trạng thái này để kiểm tra mũ và quai trước khi khởi hành, và để bật còi khi chưa cài quai.
 Kế hoạch chi tiết (gói BLE 4 byte, nhịp tim, thứ tự làm): `../KE_HOACH_MU_BAO_HIEM.md`.
 Người phụ trách: Minh (theo kế hoạch)
 
@@ -9,7 +10,9 @@ Người phụ trách: Minh (theo kế hoạch)
 
 ## Phần cứng
 
-- ESP32-C3 Mini + cảm biến quai (loại cảm biến chưa chốt, kế hoạch mục 8).
+- ESP32-C3 SuperMini (có BLE), gắn trên mũ.
+- Cảm biến quai: công tắc lưỡi gà (reed switch) MKA14103, thường mở, kèm nam châm neodymium Ø5×2 mm. Ngậm ở khoá và chốt gài quai; không tốn điện khi chờ.
+- Nguồn: pin LiPo 3,7 V 400–500 mAh + mạch sạc TP4056.
 - Pi có Bluetooth (`hci0`). Thư viện `bleak` đã có trong venv chung `MAIN/.venv`.
 
 ## Đầu ra (hợp đồng, khớp `hop_dong.py`)

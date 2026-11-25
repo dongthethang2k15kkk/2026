@@ -1,39 +1,54 @@
-# output — LED, còi, OLED
+# output — quyết định cảnh báo, điều khiển LED, còi, OLED
 
-Nhận gói của các module, rồi bật LED, còi và hiện lên OLED cho người lái (đặc tả 0.1 mục 3.9, đặc tả 0.2 mục 6).
+Nghe các luồng cảm biến, quyết định cảnh báo gì, rồi bật LED, còi và hiện lên OLED cho người lái.
 Người phụ trách: (điền)
 
-## Phần cứng
+> Chưa có code. Danh sách cảnh báo dưới đây lấy từ bản mô tả sản phẩm và danh mục linh kiện. Chủ module chốt ngưỡng và cách hiển thị.
 
-LED, còi, OLED: chân GPIO chưa chốt. Ghi vào `config/output.ini` khi chốt.
+## Phần cứng (theo danh mục linh kiện)
 
-## Đầu ra
+| Linh kiện | Vị trí | Dùng cho | Điều khiển |
+|---|---|---|---|
+| 2 đèn LED 12 V, 3–5 W, màu đỏ | Chân gương chiếu hậu trái và phải | Điểm mù và hành vi nguy hiểm, **theo bên trái/phải** | Mỗi đèn một module MOSFET AOD4184 (kích được bằng 3,3 V) |
+| Còi buzzer KY-012, 5 V | Sau mặt nạ xe | Quá tốc độ, chưa cài quai, giảm tốc đột ngột | MOSFET AOD4184 thứ 3 |
+| OLED SSD1306 / SH1106 0,96"–1,3", I2C | Giữa ghi-đông | Tốc độ và biểu tượng cảnh báo | I2C |
 
-Không gửi gói (chỉ điều khiển phần cứng). Nếu sau này cần báo trạng thái cho module khác thì thêm `hop_dong.py` theo `quytac.md`.
+Chân GPIO: sơ đồ đọc được **chân 7** cho một MOSFET. Các chân còn lại cần xác nhận, rồi ghi vào `config/output.ini`.
+
+## Cảnh báo phải làm
+
+| Cảnh báo | Lấy từ luồng | Xuất ra |
+|---|---|---|
+| Điểm mù xe lớn, mức 0–3 mỗi bên (đặc tả 0.2 mục 6) | `vision`: `muc_trai`, `muc_phai` | LED bên tương ứng (nháy chậm / nháy nhanh / sáng liên tục), còi ở mức 2–3 |
+| Quá tốc độ | `gps`: `toc_do_kmh` + tốc độ giới hạn từ biển báo (`vision_bien_bao`, chưa có) | Còi, OLED |
+| Chưa đội mũ / chưa cài quai trước khi khởi hành | `helmet`: `ok`, `cai_quai` | Còi, OLED |
+| Phanh gấp, bứt tốc, đánh võng, ngã | `imu` | LED, còi, OLED (chủ module chốt) |
+| Tốc độ hiện tại | `gps`: `toc_do_kmh` | OLED |
+| Sắp tắt máy | `nguon`: `sap_tat`, `giay_con_lai` | OLED |
+| **Mất cảm biến / mất luồng** | `ok: false` hoặc `sub.mat(msg)` ở bất kỳ luồng nào | Biểu tượng lỗi trên OLED, **không được coi là an toàn** |
 
 ## Đầu vào
 
-Đọc hợp đồng trong thư mục của từng module, mục "Đầu ra".
+Nghe các luồng `vision`, `gps`, `helmet`, `imu`, `nguon`. Thời hạn và ý nghĩa các trường xem trong README của từng module.
 
-| Module | Cổng | Dùng trường | Hết hạn |
-|---|---|---|---|
-| vision | 5601 | `ok`, `muc_trai`, `muc_phai` | 0,5 s |
-| helmet | 5603 | `ok`, `cai_quai` | 1,0 s |
-| imu | 5604 | `ok`, `nga`, `danh_lai` | 0,5 s |
-
-Nghe nhiều cổng cùng lúc: tạo mỗi module một `Subscriber`, rồi trong vòng lặp gọi `recv(timeout=0)` cho từng cái.
+Nghe nhiều luồng cùng lúc: tạo mỗi luồng một `Subscriber`, rồi trong vòng lặp gọi `recv(timeout=0)` cho từng cái.
 
 **Bắt buộc:**
 
 - Mỗi đầu vào có ba trạng thái phải xử lý khác nhau:
   - **có dữ liệu** (`ok: true`, gói chưa quá hạn);
   - **mất cảm biến** (`ok: false`);
-  - **mất module** (`sub.mat(msg)`: quá hạn không có gói).
+  - **mất luồng** (`sub.mat(msg)`: quá hạn không có gói).
 
-  Hai trường hợp sau phải **báo lỗi cho người lái** (ví dụ LED lỗi riêng), **không được coi là an toàn / mức 0**.
+  Hai trường hợp sau phải **báo lỗi cho người lái**, **không được coi là an toàn / mức 0**.
 - `muc_trai` / `muc_phai` là `null` nghĩa là vision **chưa tính được**, không phải mức 0.
 - Chống nhấp nháy theo đặc tả 0.1: lên mức phải đúng liên tục 0,3 s, xuống mức phải đúng liên tục 1 s.
 
-## Đã thử / còn thiếu
+## Đầu ra
 
-Chưa có code.
+Hiện chưa gửi luồng nào. Nếu module khác cần biết đang cảnh báo gì (ví dụ `nhat_ky` ghi lại, hay gửi lên mũ để rung) thì thêm luồng `output` theo `quytac.md` mục 4a.
+
+## Còn phải chốt
+
+- **"Khoá đề" khi chưa cài quai** (bản mô tả ghi "cảnh báo/khoá đề theo thiết kế"): có làm không? Nếu làm thì cần thêm mạch cắt đề; sơ đồ hiện chưa có.
+- Số chân GPIO của 3 MOSFET và địa chỉ I2C của OLED.

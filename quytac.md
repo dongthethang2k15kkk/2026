@@ -12,6 +12,13 @@ Mọi quy tắc của dự án đều nằm trong file này. Nhờ AI viết cod
   - `hop_dong.py`: cùng nội dung đó, viết cho máy kiểm. Gói gửi sai sẽ bị chặn lại.
 - **Không import code của module khác, không đọc file của nhau.** Chỉ dùng gói tin.
 
+**Được tự do, không cần xin phép:**
+- tạo module mới;
+- tạo thêm luồng tin mới trong module của mình (một module gửi được nhiều luồng);
+- **nghe bất kỳ luồng nào**: bao nhiêu chương trình cùng nghe một luồng cũng được.
+
+**Ràng buộc duy nhất:** luồng mình gửi phải **khai báo trong `hop_dong.py` của module mình** (mục 4a). Không khai báo thì người khác không biết luồng đó có gì để dùng, và `bus.py` cũng không cho gửi.
+
 ## 2. Cây thư mục
 
 ```
@@ -22,7 +29,7 @@ MAIN/
 ├── config/                # cấu hình của xe: camera.ini, params.ini, ...
 ├── docs/                  # đặc tả thuật toán, đấu nối phần cứng
 ├── vision/                # camera + AI (C++), module làm đầy đủ nhất, xem làm mẫu
-├── gps/  imu/  helmet/  output/
+├── gps/  imu/  helmet/  output/  nguon/  nhat_ky/  ...  # thêm module mới thoải mái
 ├── requirements.txt       # thư viện Python cài bằng pip (mục 2b)
 ├── .venv/                 # môi trường Python chung (không lên git)
 ├── logs/                  # log khi chạy (không lên git)
@@ -49,7 +56,8 @@ Mọi tên file, thư mục, trường JSON, khoá cấu hình đều **chữ th
 
 | Thứ | Quy tắc | Ví dụ |
 |---|---|---|
-| Thư mục module | Một từ ngắn, **trùng `src` trong gói tin** | `gps`, `imu`, `helmet`, `output` |
+| Thư mục module | Ngắn, không trùng module khác | `gps`, `imu`, `nguon`, `nhat_ky` |
+| Luồng tin (`src`) | Luồng chính: **trùng tên thư mục**. Luồng thêm: `<thư_mục>_<tên>` | `vision`, `vision_bien_bao` |
 | File Python chính | `<module>.py`; module có nhiều phần thì `<module>_<vai_trò>.py` | `gps/gps.py`, `helmet/helmet_receiver.py` |
 | File Python khác | `snake_case.py`, tên nói nó làm gì | `imu/hieu_chuan.py`, `tools/doc_log.py` |
 | C++ | File `snake_case.cpp/.hpp`; lớp `PascalCase`; hàm, biến `snake_case` | `camera_source.cpp`, `CameraSource` |
@@ -58,7 +66,7 @@ Mọi tên file, thư mục, trường JSON, khoá cấu hình đều **chữ th
 | Cấu hình | `config/<module>.ini`; khoá bắt đầu bằng tên thiết bị hoặc module | `camera_url`, `gps_port` |
 | Chạy trên xe | `<module>/chay_xe.sh`; systemd `<module>/<module>.service`, cài thành `atgt-<module>` | `atgt-gps` |
 | Script thử | Trong `<module>/tools/`, tên bắt đầu bằng động từ | `tools/thu_gui_gia.py`, `tools/track_stats.py` |
-| Log | `logs/<module>.log` (`common/bus.py` tự tạo) | |
+| Log | `logs/<luồng>.log` (`common/bus.py` tự tạo) | `logs/gps.log` |
 | Nhánh git | `<module>-<viec>` | `gps-gui-goi`, `imu-hieu-chuan` |
 
 Tài liệu `.md` viết tiếng Việt có dấu. Nội dung commit viết không dấu.
@@ -85,39 +93,51 @@ python3 -m gps.gps                 # chạy module từ thư mục MAIN
 
 ## 3. Gói tin
 
-- **UDP tới `127.0.0.1:<cổng>`, mỗi gói là một dòng JSON.** Đo trên Pi, một gói mất khoảng 0,1 ms. Cách này chạy được giữa C++ và Python mà không cần cài thêm gì.
+- Mỗi **luồng tin** có một cổng riêng. Mỗi gói là **một dòng JSON**, gửi multicast nội bộ (`239.255.0.1:<cổng>`, chỉ trong Pi, không ra Wi-Fi). Cách này chạy được giữa C++ và Python mà không cần cài thêm gì.
+- **Nhiều chương trình cùng nghe một luồng được**, mỗi bên đều nhận đủ gói. Đo trên Pi: 3 bên nghe cùng lúc, mỗi bên nhận 2000/2000 gói, trễ khoảng 0,03 ms. Ai cần thì cứ tạo `Subscriber`, không làm ảnh hưởng ai.
 - Mỗi gói có 4 trường chung (Python thì `common/bus.py` tự thêm):
 
   | Trường | Ý nghĩa |
   |---|---|
   | `v` | Phiên bản hợp đồng |
-  | `src` | Tên module, trùng tên thư mục |
+  | `src` | Tên luồng (mục 2a) |
   | `seq` | Số thứ tự, tăng 1 mỗi gói |
   | `t` | Thời điểm gửi, giây, đồng hồ `CLOCK_MONOTONIC` (Python `time.monotonic()`, C++ `steady_clock`) |
 
-- **Mọi module có trường `ok`** (bool). `true` nghĩa là cảm biến đang cho dữ liệu tin được. Cảm biến lỗi, chưa sẵn sàng hay mất kết nối thì gửi `ok: false`, còn các trường giá trị để `null`.
+- **Mọi luồng có trường `ok`** (bool). `true` nghĩa là cảm biến đang cho dữ liệu tin được. Cảm biến lỗi, chưa sẵn sàng hay mất kết nối thì gửi `ok: false`, còn các trường giá trị để `null`.
 - **Gửi đều theo `tan_so_hz` trong hợp đồng, kể cả khi không có gì mới**, kể cả khi cảm biến hỏng (lúc đó gửi `ok: false`). Gửi đều chính là nhịp tim của module.
 - **Mỗi gói là trạng thái đầy đủ, không phải sự kiện.** Mất một gói không sao, gói sau thay thế. Bên nhận chỉ cần gói mới nhất.
-- **Bên nhận** phải coi là **mất module** (báo lỗi, không coi là an toàn) khi một trong hai điều sau xảy ra:
+- **Bên nhận** phải coi là **mất luồng** (báo lỗi, không coi là an toàn) khi một trong hai điều sau xảy ra:
   - quá `het_han_s` không có gói mới;
   - nhận được `ok: false`.
 
   Python có sẵn `sub.mat(msg)` để kiểm việc này.
-- Mỗi cổng chỉ một tiến trình nghe. Hai module cùng cần một luồng tin thì báo nhóm để tính.
 
-## 4. Bảng cổng
+## 4. Các luồng hiện có
 
-Bảng đúng nhất luôn là bảng in ra từ lệnh `python3 -m common.bus bang`, vì lệnh này đọc trực tiếp từ các `hop_dong.py`.
+Danh sách đúng nhất luôn là bảng in ra từ lệnh `python3 -m common.bus bang`, vì lệnh này đọc trực tiếp từ các `hop_dong.py`. Lệnh cũng in luôn cổng còn trống. Bảng dưới đây chỉ để tham khảo nhanh:
 
-| Module | Cổng | Gửi cho | Gửi ≥ (lần/s) | Hết hạn (s) | Trạng thái |
-|---|---|---|---|---|---|
-| vision | 5601 | output | 5 (thường ~20) | 0,5 | Đang chạy |
-| gps | 5602 | vision | 5 | 1,0 | Hợp đồng chốt, chưa gửi |
-| helmet | 5603 | output | 5 | 1,0 | Hợp đồng **nháp** |
-| imu | 5604 | output | 20 | 0,5 | Hợp đồng **nháp** |
-| output | | | | | Chỉ nhận, không gửi |
+| Luồng | Cổng | Gửi ≥ (lần/s) | Hết hạn (s) | Trạng thái |
+|---|---|---|---|---|
+| vision | 5601 | 5 (thường ~20) | 0,5 | Đang chạy |
+| gps | 5602 | 5 | 1,0 | Hợp đồng chốt, chưa gửi |
+| helmet | 5603 | 5 | 1,0 | Hợp đồng **nháp** |
+| imu | 5604 | 20 | 0,5 | Hợp đồng **nháp** |
+| nguon | 5605 | 5 | 1,0 | Hợp đồng **nháp** |
 
-Module mới thì lấy cổng tiếp theo (5605, …) và thêm một dòng vào đây.
+Ai đang nghe luồng nào: xem mục "Đầu vào" trong README của từng module.
+
+## 4a. Thêm luồng hoặc module mới (không cần xin phép)
+
+1. Module mới: tạo thư mục `MAIN/<tên>/` (đặt tên theo mục 2a), có README theo mẫu ở mục 6.
+2. Thêm luồng vào `<module>/hop_dong.py` của mình:
+   - Cổng: lấy cổng trống do `python3 -m common.bus bang` in ra.
+   - Một module gửi nhiều luồng thì `HOP_DONG = [ {...}, {...} ]`. Mẫu khai báo xem đầu file `common/hop_dong.py`.
+   - Luồng nào cũng phải có `ok`, `tan_so_hz`, `het_han_s`.
+3. Viết mục "Đầu ra" trong README: tần số, thời hạn, bảng trường, ví dụ gói.
+4. Commit, rồi nhắn nhóm một câu: "có luồng mới `<tên>`, cổng `<số>`, xem `<module>/README.md`".
+
+Muốn **nghe** luồng của người khác: cứ tạo `Subscriber("<luồng>")`, rồi ghi tên luồng đó vào mục "Đầu vào" trong README của mình. Nhờ vậy chủ luồng biết ai đang dùng trước khi sửa gì.
 
 ## 5. Viết code module
 
@@ -130,7 +150,7 @@ pub = Publisher("gps")          # cổng, phiên bản lấy từ gps/hop_dong.p
 pub.send({"ok": True, "lat": 21.03, "lng": 105.85, "toc_do_kmh": 32.5, "tuoi_fix_s": 0.4})
 
 sub = Subscriber("vision")
-msg = sub.recv(timeout=0.2)     # timeout=0: không chờ (nghe nhiều cổng cùng lúc)
+msg = sub.recv(timeout=0.2)     # timeout=0: không chờ (nghe nhiều luồng cùng lúc)
 if sub.mat(msg) or not msg["ok"]:
     ...                         # không biết tình hình -> báo lỗi
 ```
@@ -145,7 +165,7 @@ Ba yêu cầu bắt buộc về nhịp gửi:
 
 **Lỗi và log:** khi chạy trên xe, không ai nhìn terminal.
 
-- Gói sai hợp đồng **không được gửi đi**. `bus.py` tự ghi lỗi vào **`logs/<module>.log`** và stderr; khi chạy bằng systemd thì xem bằng `journalctl -u atgt-<module>`. Bên nhận thấy module im lặng nên sẽ báo lỗi trên xe, nhờ vậy lỗi không bị lờ đi.
+- Gói sai hợp đồng **không được gửi đi**. `bus.py` tự ghi lỗi vào **`logs/<luồng>.log`** và stderr; khi chạy bằng systemd thì xem bằng `journalctl -u atgt-<module>`. Bên nhận thấy module im lặng nên sẽ báo lỗi trên xe, nhờ vậy lỗi không bị lờ đi.
 - Log của module thì dùng `logging` (ghi file), không dùng `print`.
 - Lúc đang viết code thì chạy với `ATGT_STRICT=1`: gói sai sẽ báo lỗi ngay tại dòng gửi.
 
@@ -159,12 +179,13 @@ Người phụ trách: ...
 Linh kiện, chân nối, nguồn, quyền truy cập (nhóm i2c/dialout...).
 
 ## Đầu ra (hợp đồng, khớp hop_dong.py)
-- Cổng: ...   Gửi đều: ... lần/s   Bên nhận coi là mất module sau: ... s
+Mỗi luồng gửi đi một mục:
+- Luồng: ...   Cổng: ...   Gửi đều: ... lần/s   Bên nhận coi là mất luồng sau: ... s
 - Ví dụ gói: { ... }
 - Bảng trường: tên | kiểu | đơn vị | ý nghĩa | khi nào null
 
 ## Đầu vào
-Nhận gói của module nào (cổng), dùng trường gì. Không có thì ghi "không".
+Nghe những luồng nào, dùng trường gì. Không nghe gì thì ghi "không".
 
 ## Chạy
 - Trên xe: ./chay_xe.sh hoặc systemd
@@ -177,13 +198,13 @@ Thử trên gì, kết quả (có số liệu), còn gì chưa làm.
 ## 7. Đổi hợp đồng
 
 - Sửa **cả** `hop_dong.py`, mục "Đầu ra" trong README, và code gửi, **trong cùng một commit**.
-- **Thêm trường:** bên nhận cũ vẫn chạy được (bỏ qua trường lạ). Báo nhóm.
-- **Đổi nghĩa, đổi kiểu hay xoá trường:** tăng `v` và **cả nhóm phải duyệt**, vì code của người khác đang dựa vào trường đó.
+- **Thêm luồng mới, hoặc thêm trường vào luồng của mình:** tự làm, không cần duyệt. Bên nhận cũ vẫn chạy được (bỏ qua trường lạ). Báo nhóm một câu.
+- **Đổi nghĩa, đổi kiểu hay xoá trường** của một luồng đang có người nghe: tăng `v` và **hỏi những người đó trước**. Ai đang nghe thì xem mục "Đầu vào" trong README các module.
 - Gửi một trường chưa có trong `hop_dong.py` cũng là sai hợp đồng: phải khai báo trước rồi mới gửi.
 
 ## 8. Trước khi gộp code vào `main`
 
-1. Chạy module, rồi ở cửa sổ khác chạy `python3 -m common.bus kiem_tra <module> 30`. Phải ra **DAT** (đúng định dạng, đủ tần số, không có khoảng trống quá hạn).
+1. Chạy module, rồi ở cửa sổ khác chạy `python3 -m common.bus kiem_tra <luồng> 30` cho từng luồng mình gửi. Phải ra **DAT** (đúng định dạng, đủ tần số, không có khoảng trống quá hạn).
 2. Thử cả lúc **rút cảm biến**: module vẫn phải gửi đều với `ok: false`, và `kiem_tra` vẫn **DAT**.
 3. README có mục "Đã thử" với số liệu.
 4. Sửa thuật toán thì so trước/sau trên cùng dữ liệu và ghi số liệu vào commit. Ví dụ vision: 3000 khung video Sài Gòn với `-v`, `diff` các dòng `khung ...`.
@@ -198,10 +219,10 @@ Thử trên gì, kết quả (có số liệu), còn gì chưa làm.
 
 Đưa cho AI **file này + README và `hop_dong.py` của module mình**, rồi yêu cầu nó làm theo. Nếu bạn là AI đang đọc file này, bạn phải tuân thủ:
 
-1. Chỉ sửa trong thư mục module đang làm. Cần sửa `common/`, `config/` của module khác, hay thư mục module khác thì **dừng lại và hỏi người dùng**.
+1. Chỉ sửa trong thư mục module đang làm (được tạo module mới nếu người dùng yêu cầu). Cần sửa `common/`, `config/` của module khác, hay thư mục module khác thì **dừng lại và hỏi người dùng**.
 2. Gói gửi đi phải đúng `<module>/hop_dong.py`. Python thì dùng `common.bus.Publisher`, không tự viết socket.
-3. Không tự thêm, đổi hay xoá trường hợp đồng. Nếu thật sự cần thì đề xuất cho người dùng và nói rõ đây là việc cả nhóm phải duyệt (mục 7).
+3. Được thêm luồng mới, hoặc thêm trường vào luồng của module mình, theo mục 4a: khai báo trong `hop_dong.py` và README **trước khi** gửi. **Không** đổi nghĩa, đổi kiểu hay xoá trường của luồng đã có người nghe. Việc đó phải để người dùng hỏi nhóm (mục 7).
 4. Giữ đúng nhịp gửi; cảm biến lỗi thì gửi `ok: false`, không thoát, không bỏ nhịp (mục 5).
 5. Không viết cứng tham số; không dùng `print` cho lỗi khi chạy trên xe, dùng `logging`. Đặt tên theo mục 2a. Thư viện mới thì thêm vào `requirements.txt` (mục 2b), không tạo venv riêng.
 6. Không import code của module khác. Cần dữ liệu của module khác thì nhận gói qua `common.bus.Subscriber`.
-7. Xong việc thì chạy `python3 -m common.bus kiem_tra <module>` và báo kết quả thật, kể cả khi không đạt.
+7. Xong việc thì chạy `python3 -m common.bus kiem_tra <luồng>` cho từng luồng mình gửi, và báo kết quả thật, kể cả khi không đạt.

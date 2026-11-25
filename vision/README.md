@@ -5,8 +5,11 @@ Thuật toán: [đặc tả 0.2](../docs/dac_ta_thuat_toan_0.2.md).
 
 ## Phần cứng
 
-Camera IP Xiongmai, cáp LAN cắm thẳng vào Pi, nguồn 12V riêng. Pi `10.10.10.10`, camera `10.10.10.20`.
-Cách đặt IP: [camera_rtsp.md](../docs/camera_rtsp.md).
+Camera gắn giữa mặt nạ trước, dưới chóa đèn pha, nhìn về phía trước.
+
+**Chưa chốt loại camera:** sơ đồ đấu nối vẽ camera USB, còn camera đã thử là camera IP (Xiongmai, RTSP).
+- **Camera IP:** cáp LAN cắm thẳng vào Pi, nguồn 12 V riêng. Pi `10.10.10.10`, camera `10.10.10.20`. Cách đặt IP: [camera_rtsp.md](../docs/camera_rtsp.md).
+- **Camera USB:** không phải sửa code, chỉ cần đổi `camera_url = /dev/video0` trong `config/camera.ini`.
 
 ## Đầu ra (hợp đồng, khớp `hop_dong.py`)
 
@@ -39,7 +42,7 @@ Cách đặt IP: [camera_rtsp.md](../docs/camera_rtsp.md).
 
 ## Đầu vào
 
-Hiện chưa nhận gói nào. Sẽ nhận GPS (cổng 5602, `toc_do_kmh`) cho quy tắc chốt trạng thái (đặc tả 0.2 mục 6).
+Hiện chưa nghe luồng nào. Sẽ nghe `gps` (`toc_do_kmh`) cho quy tắc chốt trạng thái (đặc tả 0.2 mục 6).
 
 ## Biên dịch
 
@@ -123,5 +126,6 @@ Thêm khối mới: tạo `src/<khoi>/<ten>.hpp/.cpp`, Makefile tự biên dịc
 
 - Bước 1 đặc tả: chỉnh méo fisheye sang ảnh trụ. Sẽ thành khối `src/camera/undistort`, cần hiệu chuẩn bàn cờ với camera thật.
 - Mức cảnh báo 0–3 (bước 3d), sẽ điền vào `muc_trai` / `muc_phai`.
+- **Nhận diện biển báo** (bản mô tả sản phẩm: đối chiếu GPS để cảnh báo quá tốc độ, lưu biển theo vị trí cho "Học từ đường"). Camera chỉ mở được một lần, nên phần này là một khối mới trong vision, dùng chung khung hình và NPU. Kết quả gửi qua luồng mới `vision_bien_bao` (khai báo thêm vào `hop_dong.py`, xem `quytac.md` mục 4a). Chưa chọn model và dữ liệu.
 - Nhận GPS (cổng 5602) cho quy tắc chốt trạng thái.
 - So luồng chính `stream=0` và luồng phụ `stream=1` trên camera thật: luồng phụ nhẹ hơn khi giải mã, nhưng có thể không đủ nét cho bước chỉnh méo.

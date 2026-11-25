@@ -51,7 +51,7 @@ const char *kUsage =
     "  -i <nguon>    rtsp://..., /dev/videoN, N, hoac file video. Bo trong thi lay camera_url trong file -c\n"
     "  -c <file>     file tham so, dung nhieu lan duoc (vd. -c ../config/params.ini -c ../config/camera.ini);\n"
     "                -t uu tien hon conf_high, -i uu tien hon camera_url\n"
-    "  -pub <cong>   gui ket qua JSON qua UDP toi 127.0.0.1:<cong> (hop dong: vision/README.md muc Dau ra, vision/hop_dong.py)\n"
+    "  -pub <cong>   gui ket qua JSON (multicast noi bo 239.255.0.1:<cong>) (hop dong: vision/README.md muc Dau ra, vision/hop_dong.py)\n"
     "  -o <out.mp4>  ghi video co ve khung (ton CPU, chi dung khi can xem)\n"
     "  -n <so>       chi chay so khung dau (mac dinh: het video)\n"
     "  -t <nguong>   nguong diem xe, mac dinh 0.4\n"
@@ -274,7 +274,7 @@ int main(int argc, char **argv)
             std::fprintf(stderr, "%s\n", err.c_str());
             return 1;
         }
-        std::printf("Gui ket qua: UDP 127.0.0.1:%d (xem: cd MAIN && python3 -m common.bus nghe vision)\n", pub_port);
+        std::printf("Gui ket qua: multicast noi bo 239.255.0.1:%d (xem: cd MAIN && python3 -m common.bus nghe vision)\n", pub_port);
     }
 
     // ---- Xem truc tiep bang trinh duyet ----

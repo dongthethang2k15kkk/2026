@@ -1,20 +1,26 @@
 # ATGT 2026 — cảnh báo điểm mù xe lớn cho xe máy
 
-Bộ não là Orange Pi 4 Pro (NPU A733) gắn trên xe máy. Camera nhìn phía trước nhận diện xe tải, xe buýt, ô tô; tính vùng mù; cảnh báo người lái.
+Bộ kit an toàn giao thông thông minh cho học sinh đi xe hai bánh (chủ đề "Học đường – Học từ đường").
+Bộ não là Orange Pi 4 Pro (NPU A733) trong hộp trung tâm trên xe. Các chức năng:
+- cảnh báo điểm mù xe lớn;
+- nhận diện biển báo, cảnh báo quá tốc độ;
+- kiểm tra mũ bảo hiểm và quai;
+- phát hiện phanh gấp, bứt tốc, đánh võng, ngã;
+- ghi hành trình, đồng bộ lên app "Học từ đường" cho học sinh và phụ huynh.
 
 **Người mới đọc theo thứ tự:** file này → [quytac.md](quytac.md) (**mọi quy tắc**, kể cả khi nhờ AI viết code) → README của module mình làm. Muốn dùng dữ liệu của module khác thì chỉ cần đọc mục **"Đầu ra"** trong README của module đó.
 
 ## Sơ đồ
 
 ```
-Camera IP ──LAN──► vision (C++) ──UDP 5601──┐
-                     ▲                      ▼
-          GPS ───────┘ UDP 5602          output (LED, còi, OLED)
-    Mũ (ESP32, BLE) ──► helmet ──UDP 5603──►┘
-            MPU-6050 ──► imu ────UDP 5604──►┘
+Camera ───────────► vision  ─┐  luồng vision (5601)
+GPS NEO-6M ───────► gps     ─┤  luồng gps (5602)            ┌─► output  (LED, còi, OLED)
+Mũ: ESP32 ~BLE~──► helmet  ─┼─ multicast nội bộ Pi ───────┼─► nhat_ky (hành trình → app)
+MPU-6050 ─────────► imu     ─┤  luồng helmet (5603), imu (5604)  └─► vision (nghe gps) ...
+Chìa khoá (ACC) ──► nguon   ─┘  luồng nguon (5605)
 ```
 
-Mỗi khối là một tiến trình riêng, do systemd chạy. Các khối chỉ nói chuyện qua gói JSON (UDP 127.0.0.1), định dạng cố định ghi trong `<module>/hop_dong.py`, gửi sai thì bị chặn. Bảng cổng: `python3 -m common.bus bang`.
+Mỗi khối là một tiến trình riêng, do systemd chạy. Các khối chỉ nói chuyện qua gói JSON, định dạng cố định ghi trong `<module>/hop_dong.py` (gửi sai thì bị chặn). **Ai cần luồng nào thì tự nghe**, và được tự thêm luồng hay module mới (`quytac.md` mục 4a). Danh sách luồng: `python3 -m common.bus bang`.
 
 ## Module
 
@@ -23,8 +29,10 @@ Mỗi khối là một tiến trình riêng, do systemd chạy. Các khối ch�
 | [vision/](vision/README.md) | Camera, YOLO26 trên NPU, theo dõi xe, vùng mù | C++ | Chạy được, chưa thử camera thật |
 | [gps/](gps/README.md) | GPS NEO-6M qua UART (tốc độ, vị trí) | Python | Hợp đồng chốt; có `GPSWorker`, chưa gửi gói |
 | [helmet/](helmet/README.md) | Mũ bảo hiểm: cảm biến quai, BLE | C++ (ESP32) + Python | Hợp đồng nháp, chưa có code |
-| [imu/](imu/README.md) | MPU-6050: ngã xe, đánh lái | Python | Hợp đồng nháp; code đang viết ở `app/tools/mpu6050.py` |
-| [output/](output/README.md) | LED, còi, OLED theo mức cảnh báo | Python | Đã ghi đầu vào, chưa có code |
+| [imu/](imu/README.md) | MPU-6050: phanh gấp, bứt tốc, đánh võng, ngã | Python | Hợp đồng nháp; code đang viết ở `app/tools/mpu6050.py` |
+| [output/](output/README.md) | Quyết định cảnh báo; LED gương trái/phải, còi, OLED | Python | Đã ghi đầu vào, chưa có code |
+| [nguon/](nguon/README.md) | Báo chìa, giữ nguồn bằng rơ-le, tắt Pi an toàn | Python | Hợp đồng nháp, chưa có code |
+| [nhat_ky/](nhat_ky/README.md) | Ghi hành trình, sự kiện; đồng bộ app/website | Python | Chưa chốt, chưa có code |
 | [common/](common/bus.py) | Gửi/nhận gói, kiểm hợp đồng (`bang`, `nghe`, `kiem_tra`) | Python | Xong |
 | [config/](config/) | Cấu hình của xe: camera, tham số thuật toán | | |
 | [docs/](docs/) | Đặc tả thuật toán, đấu nối camera | | |

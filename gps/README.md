@@ -1,11 +1,12 @@
 # gps — tốc độ và vị trí xe máy
 
-Đọc GPS NEO-6M qua UART, gửi tốc độ và vị trí cho vision. Vision dùng tốc độ cho quy tắc chốt trạng thái (đặc tả 0.2 mục 6), sau này dùng vị trí để tính khoảng cách tới ngã tư.
+Đọc GPS NEO-6M qua UART, gửi tốc độ và vị trí. Những module có thể cần: vision (chốt trạng thái điểm mù, đặc tả 0.2 mục 6), output (hiện tốc độ lên OLED, cảnh báo quá tốc độ), nhat_ky (hành trình, gắn biển báo với vị trí).
 Người phụ trách: (điền)
 
 ## Phần cứng
 
-- NEO-6M nối UART7 của Pi: chân 8 (TX), chân 10 (RX); cổng `/dev/ttyS7`, 9600 baud.
+- NEO-6M (GY-GPS6MV2, anten gốm rời, có pin dự phòng), ốp ở đầu xe cạnh màn hình.
+- Nối UART7 của Pi: chân 8 (TX), chân 10 (RX); cổng `/dev/ttyS7`, 9600 baud.
 - Người chạy cần quyền đọc cổng (nhóm `dialout`).
 - NEO-6M mặc định cập nhật 1 lần/giây.
 
