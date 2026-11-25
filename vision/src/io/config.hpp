@@ -3,8 +3,10 @@
  *
  * Doc file tham so dang "ten = gia_tri  # ghi chu" (dac ta 0.2, muc 8: tham so khong viet cung trong code).
  *  - Dong trong va phan sau dau # bi bo qua.
- *  - Gia tri phai la so. Sai cu phap thi load() tra false va ghi ro so dong.
- *  - get() chi doc ten co trong file; ten khong co thi giu gia tri mac dinh cua code.
+ *  - Goi load() nhieu lan de doc nhieu file (vd. params.ini va camera.ini). Ten trung giua cac file la loi.
+ *  - get(ten, so): gia tri phai la so, khong phai so thi ghi vao errors().
+ *    get(ten, chuoi): lay nguyen van (vd. url camera).
+ *    Ten khong co trong file thi giu gia tri mac dinh cua code.
  *  - unused(): cac ten co trong file nhung khong ai doc, nghia la go sai ten. Nen coi la loi.
  */
 #ifndef CONFIG_HPP
@@ -46,17 +48,15 @@ public:
             }
             const std::string key = trim(line.substr(0, eq));
             const std::string val = trim(line.substr(eq + 1));
-            char *end = nullptr;
-            const double v = std::strtod(val.c_str(), &end);
-            if (key.empty() || val.empty() || *end != '\0') {
-                *err = path + " dong " + std::to_string(n) + ": can 'ten = so', gap '" + line + "'";
+            if (key.empty() || val.empty()) {
+                *err = path + " dong " + std::to_string(n) + ": can 'ten = gia tri', gap '" + line + "'";
                 return false;
             }
             if (vals_.count(key)) {
-                *err = path + " dong " + std::to_string(n) + ": ten '" + key + "' bi trung";
+                *err = path + " dong " + std::to_string(n) + ": ten '" + key + "' bi trung (" + vals_[key].where + ")";
                 return false;
             }
-            vals_[key] = v;
+            vals_[key] = {val, path + " dong " + std::to_string(n)};
         }
         return true;
     }
@@ -69,7 +69,23 @@ public:
         if (it == vals_.end())
             return false;
         used_[key] = true;
-        out = static_cast<T>(it->second);
+        char *end = nullptr;
+        const double v = std::strtod(it->second.text.c_str(), &end);
+        if (*end != '\0') {
+            errors_.push_back(it->second.where + ": '" + key + "' can la so, gap '" + it->second.text + "'");
+            return false;
+        }
+        out = static_cast<T>(v);
+        return true;
+    }
+
+    bool get(const std::string &key, std::string &out)
+    {
+        auto it = vals_.find(key);
+        if (it == vals_.end())
+            return false;
+        used_[key] = true;
+        out = it->second.text;
         return true;
     }
 
@@ -82,6 +98,8 @@ public:
         return r;
     }
 
+    const std::vector<std::string> &errors() const { return errors_; }
+
 private:
     static std::string trim(const std::string &s)
     {
@@ -92,8 +110,13 @@ private:
         return s.substr(a, s.find_last_not_of(ws) - a + 1);
     }
 
-    std::map<std::string, double> vals_;
+    struct Value {
+        std::string text;
+        std::string where;  // "file dong n", de bao loi
+    };
+    std::map<std::string, Value> vals_;
     std::map<std::string, bool> used_;
+    std::vector<std::string> errors_;
 };
 
 #endif

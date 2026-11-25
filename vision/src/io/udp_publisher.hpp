@@ -1,0 +1,27 @@
+/*
+ * udp_publisher.hpp
+ *
+ * Gui goi tin JSON mot dong qua UDP toi 127.0.0.1:<cong> (hop dong: docs/giao_tiep/).
+ *  - Khong bao gio chan vong xu ly: gui khong cho, chua ai nghe thi goi bi bo, khong loi.
+ *  - Do tre do tren Pi: ~0,1 ms cho goi 15 xe, so voi ~50 ms moi khung hinh.
+ * Xem goi tin dang gui:  python3 -m common.bus nghe <cong>   (chay o thu muc MAIN)
+ */
+#ifndef UDP_PUBLISHER_HPP
+#define UDP_PUBLISHER_HPP
+
+#include <string>
+
+class UdpPublisher
+{
+public:
+    ~UdpPublisher();
+    bool open(int port, std::string *err);  // chi gui toi 127.0.0.1
+    void send(const std::string &json_line);
+    bool is_open() const { return fd_ >= 0; }
+
+private:
+    int fd_ = -1;
+    int port_ = 0;
+};
+
+#endif
