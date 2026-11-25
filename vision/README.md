@@ -7,9 +7,7 @@ Thuật toán: [đặc tả 0.2](../docs/dac_ta_thuat_toan_0.2.md).
 
 Camera gắn giữa mặt nạ trước, dưới chóa đèn pha, nhìn về phía trước.
 
-**Chưa chốt loại camera:** sơ đồ đấu nối vẽ camera USB, còn camera đã thử là camera IP (Xiongmai, RTSP).
-- **Camera IP:** cáp LAN cắm thẳng vào Pi, nguồn 12 V riêng. Pi `10.10.10.10`, camera `10.10.10.20`. Cách đặt IP: [camera_rtsp.md](../docs/camera_rtsp.md).
-- **Camera USB:** không phải sửa code, chỉ cần đổi `camera_url = /dev/video0` trong `config/camera.ini`.
+**Camera IP** (Xiongmai, RTSP), đã đọc được bằng `testcam`. Cáp LAN cắm thẳng vào Pi, nguồn 12 V riêng. Pi `10.10.10.10`, camera `10.10.10.20`. Cách đặt IP: [camera_rtsp.md](../docs/camera_rtsp.md).
 
 ## Đầu ra (hợp đồng, khớp `hop_dong.py`)
 
