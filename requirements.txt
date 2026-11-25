@@ -1,0 +1,4 @@
+# Thu vien Python cai bang pip cho moi module (venv chung MAIN/.venv). Xem quytac.md muc "Moi truong Python".
+# cv2, numpy, serial (pyserial) DUNG BAN CAI QUA APT (venv tao voi --system-site-packages), khong ghi vao day.
+smbus2      # imu: doc MPU-6050 qua I2C
+bleak       # helmet: BLE

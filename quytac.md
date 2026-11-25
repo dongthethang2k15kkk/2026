@@ -23,6 +23,8 @@ MAIN/
 ├── docs/                  # đặc tả thuật toán, đấu nối phần cứng
 ├── vision/                # camera + AI (C++), module làm đầy đủ nhất, xem làm mẫu
 ├── gps/  imu/  helmet/  output/
+├── requirements.txt       # thư viện Python cài bằng pip (mục 2b)
+├── .venv/                 # môi trường Python chung (không lên git)
 ├── logs/                  # log khi chạy (không lên git)
 └── npu-yolo26/            # SDK + model NPU (không lên git, chép riêng)
 ```
@@ -40,6 +42,46 @@ Một module gồm:
 ```
 
 Tham số (IP, cổng UART, MAC, ngưỡng…) **không viết cứng trong code**: để trong `config/<module>.ini` hoặc ở đầu file, có chú thích. Mật khẩu để trong `.env` (không lên git).
+
+## 2a. Đặt tên
+
+Mọi tên file, thư mục, trường JSON, khoá cấu hình đều **chữ thường, không dấu, nối bằng `_`**. Không dùng dấu cách hay chữ hoa, trừ tên lớp C++.
+
+| Thứ | Quy tắc | Ví dụ |
+|---|---|---|
+| Thư mục module | Một từ ngắn, **trùng `src` trong gói tin** | `gps`, `imu`, `helmet`, `output` |
+| File Python chính | `<module>.py`; module có nhiều phần thì `<module>_<vai_trò>.py` | `gps/gps.py`, `helmet/helmet_receiver.py` |
+| File Python khác | `snake_case.py`, tên nói nó làm gì | `imu/hieu_chuan.py`, `tools/doc_log.py` |
+| C++ | File `snake_case.cpp/.hpp`; lớp `PascalCase`; hàm, biến `snake_case` | `camera_source.cpp`, `CameraSource` |
+| Hợp đồng | Luôn là `<module>/hop_dong.py` | |
+| Trường JSON | Tiếng Việt không dấu, `snake_case`. **Có đơn vị thì ghi ở cuối** (`_kmh`, `_s`, `_ms`, `_mps2`, `_m`, `_phan_tram`). Trường bool viết như câu khẳng định | `toc_do_kmh`, `tuoi_fix_s`, `cai_quai`, `nga` |
+| Cấu hình | `config/<module>.ini`; khoá bắt đầu bằng tên thiết bị hoặc module | `camera_url`, `gps_port` |
+| Chạy trên xe | `<module>/chay_xe.sh`; systemd `<module>/<module>.service`, cài thành `atgt-<module>` | `atgt-gps` |
+| Script thử | Trong `<module>/tools/`, tên bắt đầu bằng động từ | `tools/thu_gui_gia.py`, `tools/track_stats.py` |
+| Log | `logs/<module>.log` (`common/bus.py` tự tạo) | |
+| Nhánh git | `<module>-<viec>` | `gps-gui-goi`, `imu-hieu-chuan` |
+
+Tài liệu `.md` viết tiếng Việt có dấu. Nội dung commit viết không dấu.
+
+## 2b. Môi trường Python
+
+Cả dự án dùng **một venv chung `MAIN/.venv`**. **Không tự tạo venv riêng** (như `~/mpu-venv`): người khác và systemd sẽ không biết venv đó tồn tại.
+
+```bash
+cd ~/ATGT2026/MAIN
+source .venv/bin/activate          # mỗi lần mở terminal mới
+python3 -m gps.gps                 # chạy module từ thư mục MAIN
+```
+
+- Venv được tạo với `--system-site-packages`, nên dùng luôn `cv2`, `numpy`, `serial` cài qua `apt`. **Không `pip install opencv`**: nặng, và lệch với OpenCV mà vision C++ đang dùng.
+- Cần thư viện mới: `pip install <tên>`, rồi **thêm một dòng vào `requirements.txt`** (ghi module nào dùng), commit cùng code.
+- Chưa có venv (máy mới, hoặc lỡ xoá):
+
+  ```bash
+  python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt
+  ```
+
+- File `.service` của module Python chạy bằng `/home/orangepi/ATGT2026/MAIN/.venv/bin/python -m <module>.<file>`, với `WorkingDirectory=/home/orangepi/ATGT2026/MAIN`.
 
 ## 3. Gói tin
 
@@ -79,7 +121,7 @@ Module mới thì lấy cổng tiếp theo (5605, …) và thêm một dòng và
 
 ## 5. Viết code module
 
-**Python** (chạy từ thư mục `MAIN`: `python3 -m <module>.<file>`):
+**Python** (bật `.venv`, chạy từ thư mục `MAIN`: `python3 -m <module>.<file>`, xem mục 2b):
 
 ```python
 from common.bus import Publisher, Subscriber
@@ -160,6 +202,6 @@ Thử trên gì, kết quả (có số liệu), còn gì chưa làm.
 2. Gói gửi đi phải đúng `<module>/hop_dong.py`. Python thì dùng `common.bus.Publisher`, không tự viết socket.
 3. Không tự thêm, đổi hay xoá trường hợp đồng. Nếu thật sự cần thì đề xuất cho người dùng và nói rõ đây là việc cả nhóm phải duyệt (mục 7).
 4. Giữ đúng nhịp gửi; cảm biến lỗi thì gửi `ok: false`, không thoát, không bỏ nhịp (mục 5).
-5. Không viết cứng tham số; không dùng `print` cho lỗi khi chạy trên xe, dùng `logging`.
+5. Không viết cứng tham số; không dùng `print` cho lỗi khi chạy trên xe, dùng `logging`. Đặt tên theo mục 2a. Thư viện mới thì thêm vào `requirements.txt` (mục 2b), không tạo venv riêng.
 6. Không import code của module khác. Cần dữ liệu của module khác thì nhận gói qua `common.bus.Subscriber`.
 7. Xong việc thì chạy `python3 -m common.bus kiem_tra <module>` và báo kết quả thật, kể cả khi không đạt.

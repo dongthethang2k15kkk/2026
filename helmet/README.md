@@ -10,7 +10,7 @@ Người phụ trách: Minh (theo kế hoạch)
 ## Phần cứng
 
 - ESP32-C3 Mini + cảm biến quai (loại cảm biến chưa chốt, kế hoạch mục 8).
-- Pi có Bluetooth (`hci0`); cần cài thư viện `pip install bleak`.
+- Pi có Bluetooth (`hci0`). Thư viện `bleak` đã có trong venv chung `MAIN/.venv`.
 
 ## Đầu ra (hợp đồng, khớp `hop_dong.py`)
 

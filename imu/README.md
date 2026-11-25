@@ -11,6 +11,7 @@ Người phụ trách: (điền)
 - Lắp sao cho +X hướng về trước, +Y sang trái, +Z lên trên; lắp khác thì đổi `axes`.
 - Hiệu chuẩn khi xe đứng yên, dựng thẳng, đặt trên mặt phẳng.
 - Quyền: cho người chạy vào nhóm `i2c`, thay vì chạy bằng `sudo`.
+- Thư viện `smbus2` đã có trong venv chung `MAIN/.venv` (xem `quytac.md` mục 2b). Không dùng `~/mpu-venv` nữa.
 
 ## Đầu ra (hợp đồng, khớp `hop_dong.py`)
 
@@ -36,7 +37,7 @@ Không có.
 
 ## Chạy
 
-- Hiện tại: `sudo ~/mpu-venv/bin/python -u app/tools/mpu6050.py --bus 0 --address 0x68` (in CSV ra màn hình).
+- Hiện tại: `sudo ~/mpu-venv/bin/python -u app/tools/mpu6050.py --bus 0 --address 0x68` (in CSV ra màn hình). Khi chuyển vào `imu/`: `.venv/bin/python -m imu.imu`.
 
 ## Đã thử / còn thiếu
 
