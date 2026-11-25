@@ -16,3 +16,6 @@ build/
 
 # anh chup thu tu vision/tools/testcam.py
 camera_test.jpg
+
+# log khi chay (common/bus.py ghi vao day)
+logs/

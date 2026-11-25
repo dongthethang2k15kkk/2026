@@ -17,7 +17,7 @@ std::string build(const VisionStatus &st, const std::vector<const Track *> &trac
     std::string s;
     s.reserve(256 + tracks.size() * 96);
     std::snprintf(buf, sizeof(buf),
-                  "{\"v\":%d,\"src\":\"vision\",\"seq\":%ld,\"t\":%.3f,\"cam_ok\":%s,\"fps\":%.1f,\"tre_ms\":%.0f,"
+                  "{\"v\":%d,\"src\":\"vision\",\"seq\":%ld,\"t\":%.3f,\"ok\":%s,\"fps\":%.1f,\"tre_ms\":%.0f,"
                   "\"anh\":[%d,%d],\"muc_trai\":null,\"muc_phai\":null,\"xe\":[",
                   kVersion, st.seq, t, st.cam_ok ? "true" : "false", st.fps, st.tre_ms, st.anh_w, st.anh_h);
     s += buf;

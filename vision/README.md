@@ -1,12 +1,45 @@
 # vision — camera + AI
 
-Đọc camera IP trên xe, nhận diện xe lớn bằng YOLO26s trên NPU A733, theo dõi từng xe (ID, τ), dựng vùng mù. Kết quả gửi qua UDP cổng 5601 ([hợp đồng](../docs/giao_tiep/vision.md)).
+Đọc camera IP trên xe, nhận diện xe lớn bằng YOLO26s trên NPU A733, theo dõi từng xe (ID, τ), dựng vùng mù. Kết quả gửi qua UDP cổng 5601, định dạng ở mục **Đầu ra** bên dưới.
 Thuật toán: [đặc tả 0.2](../docs/dac_ta_thuat_toan_0.2.md).
 
 ## Phần cứng
 
 Camera IP Xiongmai, cáp LAN cắm thẳng vào Pi, nguồn 12V riêng. Pi `10.10.10.10`, camera `10.10.10.20`.
 Cách đặt IP: [camera_rtsp.md](../docs/camera_rtsp.md).
+
+## Đầu ra (hợp đồng, khớp `hop_dong.py`)
+
+- **Cổng 5601.** Mỗi khung hình đã xử lý gửi một gói, khoảng 20 gói/giây.
+- Khi không có khung mới (camera rớt) thì cứ **200 ms gửi một gói** với `ok: false`. Hợp đồng ghi tối thiểu 5 gói/giây.
+- **Bên nhận:** quá **0,5 s** không có gói thì coi là mất vision (chương trình chết hoặc đang khởi động lại).
+- Code dựng gói: `src/io/vision_message.cpp`. Sửa trường nào thì sửa cả `hop_dong.py` và mục này, cùng commit.
+
+```json
+{"v":1,"src":"vision","seq":812,"t":7155.659,"ok":true,"fps":22.7,"tre_ms":60,
+ "anh":[1920,1080],"muc_trai":null,"muc_phai":null,
+ "xe":[{"id":3,"lop":"truck","diem":0.87,"khung":[812,300,1290,760],"tau":3.21},
+       {"id":5,"lop":"car","diem":0.74,"khung":[1073,49,1143,109],"tau":null}]}
+```
+
+| Trường | Kiểu | Ý nghĩa |
+|---|---|---|
+| `v`, `src`, `seq`, `t` | | Trường chung, xem `quytac.md` mục 3 |
+| `ok` | bool | `false` nghĩa là vision **đang không nhìn thấy gì** (camera rớt hoặc chưa khởi động xong). Khi đó `xe` rỗng nhưng **không có nghĩa là không có xe**. Output phải báo lỗi, không được coi là mức 0 |
+| `fps` | số | Tốc độ xử lý hiện tại, cập nhật mỗi 30 khung (0 lúc mới chạy) |
+| `tre_ms` | số | Từ lúc khung hình đến tới lúc có kết quả, ms. `-1` khi không đo được |
+| `anh` | [rộng, cao] | Kích thước ảnh mà toạ độ `khung` dựa vào |
+| `muc_trai`, `muc_phai` | 0–3 hoặc `null` | Mức cảnh báo mỗi bên (đặc tả 0.2 mục 6). **Hiện luôn là `null`** vì bước 3d chưa làm. `null` nghĩa là "chưa tính được", không phải 0 |
+| `xe` | danh sách | Các xe đang theo dõi (đã có ID) |
+| `xe[].id` | số nguyên | ID cố định của xe trong suốt lúc theo dõi |
+| `xe[].lop` | `car` / `bus` / `truck` | Nhãn sau bỏ phiếu theo thời gian (đặc tả mục 2) |
+| `xe[].diem` | 0–1 | Điểm của khung khớp gần nhất |
+| `xe[].khung` | [x0, y0, x1, y1] | Điểm ảnh, đã lọc Kalman |
+| `xe[].tau` | giây hoặc `null` | Thời gian tới va chạm, tính từ độ phình của khung (đặc tả mục 4) |
+
+## Đầu vào
+
+Hiện chưa nhận gói nào. Sẽ nhận GPS (cổng 5602, `toc_do_kmh`) cho quy tắc chốt trạng thái (đặc tả 0.2 mục 6).
 
 ## Biên dịch
 
@@ -44,7 +77,7 @@ python3 tools/track_stats.py run.log
 
 # Giả lập camera (đúng nhịp 30 fps, chậm thì bỏ khung) + gửi UDP + xem hình
 ./build/yolo26_video -nb $M -i $SG -c ../config/params.ini -rt -pub 5601 -http 8080 -map
-cd .. && python3 -m common.bus nghe 5601      # ở cửa sổ khác: xem gói tin
+cd .. && python3 -m common.bus kiem_tra vision 30   # cửa sổ khác: kiểm định dạng + tần số ('nghe vision' để xem gói)
 
 # Giả lập camera mạng bị rút dây: phát luồng bằng ffmpeg, Ctrl+C ffmpeg rồi chạy lại
 ffmpeg -re -i $SG -c:v copy -an -f mpegts -listen 1 http://127.0.0.1:8554/live.ts
@@ -79,9 +112,10 @@ Thêm khối mới: tạo `src/<khoi>/<ten>.hpp/.cpp`, Makefile tự biên dịc
 - **Tách code không đổi kết quả:** 3000 khung video Sài Gòn với `-v -map`, mọi dòng xe giống hệt bản trước khi tách (111 ID, trung vị 1,1 s). 18 khung/giây khi đọc từng khung.
 - **Camera mạng:** thử bằng luồng HTTP giả từ ffmpeg (1080p, 30 fps) trên Pi. Kết quả:
   - bật khi chưa có camera: chờ rồi tự nối;
-  - giết luồng: sau 1 s báo `cam_ok: false`;
+  - giết luồng: sau 1 s báo `ok: false`;
   - bật lại: tự nối lại.
 
+  `common.bus kiem_tra vision`: **DAT** cả khi có hình (23 gói/s) lẫn khi mất camera (5 gói/s, trống lớn nhất 0,2 s).
   Khi chạy được 22–23 khung/giây, trễ trung bình 60 ms. Bỏ khoảng 30% khung vì camera phát 30 khung/giây, nhanh hơn tốc độ xử lý; đây là chủ ý, vì luôn xử lý khung mới nhất.
 - **Chưa thử với camera RTSP thật** (lúc thử chưa cắm camera). Lần đầu cắm: chạy `testcam.py` rồi `./chay_xe.sh -http 8080`.
 

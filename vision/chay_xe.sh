@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")"
 
 MODEL=../npu-yolo26/yolo26_demo_linux_a733/model/yolo26s_6_pcq_a733_lb300.nb
-CONG_VISION=5601   # phai khop docs/giao_tiep/tong_quan.md va common/bus.py
+CONG_VISION=5601   # phai khop "cong" trong hop_dong.py
 
 [ -x build/yolo26_video ] || { echo "Chua bien dich: chay 'make' trong $(pwd)" >&2; exit 1; }
 
