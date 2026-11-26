@@ -4,8 +4,8 @@ Lay tu helmet/pi/ble_scanner.py (nhanh mu-bao-hiem-quang-ba tren GitHub), phan g
 Dinh dang goi 8 byte: helmet/firmware/include/helmet_protocol.h.
 
 Chay o thu muc MAIN, da bat .venv (khong can sudo):
-    python3 -m vision.tools.quet_ble                       # nhan moi mu ATGT o gan
-    python3 -m vision.tools.quet_ble --mac AA:BB:CC:DD:EE:FF   # chi nhan mu nay
+    python3 -m helmet.tools.quet_ble                       # nhan moi mu ATGT o gan
+    python3 -m helmet.tools.quet_ble --mac AA:BB:CC:DD:EE:FF   # chi nhan mu nay
 Moi khi mu gui goi moi (seq doi) thi in 1 dong. Ctrl+C de dung.
 """
 
