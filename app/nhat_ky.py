@@ -1,18 +1,10 @@
-"""Nhat ky chuyen di (giai doan 6 cua ke hoach): ghi tu goi tin tren bus, doc lai cho app.
+"""Nhat ky chuyen di (giai doan 6 cua ke hoach kit): ghi tu goi tin tren bus vao SQLite (app/csdl.py), doc lai cho app.
 
-Moi chuyen mot file data/nhat_ky/<YYYYmmdd_HHMMSS>.jsonl, moi dong mot ban ghi JSON co "loai" va "tg"
-(gio that, epoch giay). Mat dien giua chung chi hong dong cuoi.
+Chuyen mo khi app khoi dong, hoac khi luong nguon bao bat chia lai sau khi sap tat; dong khi nguon bao sap_tat
+hoac app dung. Bang dung: chuyen, diem_gps (moi giay khi GPS co fix), su_kien (ke_xe_lon: moi lan muc canh bao >= 2;
+imu; mu), su_co (trang thai luong doi), thong_ke (giay o moi muc).
 
-  bat_dau      mo chuyen (app khoi dong, hoac bat chia lai sau khi nguon bao sap tat)
-  vi_tri       lat, lng, kmh: moi giay mot dong khi GPS co fix
-  ke_xe_lon    mot lan muc canh bao >= 2 (ke / o trong vung mu xe lon): bat_dau, ket_thuc, ben, muc_max,
-               lop, vung, nan_lai_s, anh, lat, lng, kmh, giu (co luc giu canh bao do xe mat dau)
-  imu          su_kien (nga / phanh_gap / but_toc / danh_vong), lat, lng
-  mu           cai_quai (khi doi)
-  luong        luong, trang_thai, ly_do: khi suc khoe mot luong doi (de biet luc do module nao loi)
-  phat_lai     ban_ghi, gps_gia: chuyen nay co du lieu phat lai (khong phai di that)
-  thong_ke     giay_muc [muc 0, 1, 2, 3], giay_khong_vision: cong don, ghi lai moi 30 s va luc ket thuc
-  ket_thuc     dong chuyen
+Ban cu ghi file data/nhat_ky/*.jsonl: lan chay dau tu nhap vao CSDL (nhap_jsonl).
 """
 import json
 import logging
@@ -21,6 +13,7 @@ import os
 import threading
 import time
 
+from app.csdl import CSDL, bay_gio
 from common import hop_dong
 
 log = logging.getLogger("atgt.app")
@@ -38,12 +31,13 @@ def khoang_cach_m(a, b):
 
 
 class NhatKy:
-    def __init__(self, thu_muc):
-        self.thu_muc = thu_muc
-        os.makedirs(thu_muc, exist_ok=True)
-        self._lock = threading.Lock()
+    def __init__(self, db: CSDL, kit_id, khi_su_kien=None):
+        """khi_su_kien(chuyen_id, su_kien_dict): goi sau khi ghi ke_xe_lon / imu (de bao phu huynh)."""
+        self.db = db
+        self.kit_id = kit_id
+        self.khi_su_kien = khi_su_kien
+        self._lock = threading.RLock()
         self.chuyen = None
-        self._f = None
         self.gps = None
         self.t_vi_tri = 0.0
         self.tap = None                 # lan ke xe lon dang mo
@@ -58,40 +52,40 @@ class NhatKy:
         self.t_mo = 0.0
         self.xe_gan = {}                # ben -> (time.monotonic(), xe lon vua thay o ben do)
 
-    # ------------------------------------------------------------------ ghi
-    def _ghi(self, rec):
-        if self._f is None:
-            return
-        rec = dict(rec)
-        rec.setdefault("tg", round(time.time(), 3))
-        self._f.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
-        self._f.flush()
-
+    # ------------------------------------------------------------------ mo / dong chuyen
     def mo_chuyen(self):
         with self._lock:
-            if self._f is not None:
+            if self.chuyen is not None:
                 return
-            self.chuyen = time.strftime("%Y%m%d_%H%M%S")
-            self._f = open(os.path.join(self.thu_muc, self.chuyen + ".jsonl"), "a", encoding="utf-8")
+            cid = time.strftime("%Y%m%d_%H%M%S")
+            while self.db.q1("SELECT id FROM chuyen WHERE id=?", (cid,)):
+                cid += "b"
+            now = bay_gio()
+            self.db.x("INSERT INTO chuyen(id, kit_id, bat_dau, ket_thuc) VALUES (?,?,?,?)", (cid, self.kit_id, now, now))
+            self.db.x("INSERT INTO thong_ke(chuyen_id) VALUES (?)", (cid,))
+            self.chuyen = cid
             self.tap = None
-            self.imu_truoc, self.mu_truoc, self.luong_truoc = {}, None, {}
+            self.imu_truoc, self.mu_truoc, self.luong_truoc, self.xe_gan = {}, None, {}, {}
             self.da_ghi_phat_lai = False
             self.giay_muc, self.giay_khong_vision, self.t_vision = [0.0] * 4, 0.0, None
             self.t_mo = time.monotonic()
-            self._ghi({"loai": "bat_dau"})
-            log.info("Mo chuyen %s", self.chuyen)
+            log.info("Mo chuyen %s", cid)
 
     def dong_chuyen(self):
         with self._lock:
-            if self._f is None:
+            if self.chuyen is None:
                 return
             self._dong_tap()
-            self._ghi_thong_ke()
-            self._ghi({"loai": "ket_thuc"})
-            self._f.close()
-            self._f = None
+            self._luu_thong_ke()
+            self.db.x("UPDATE chuyen SET ket_thuc=?, da_ket_thuc=1 WHERE id=?", (bay_gio(), self.chuyen))
             log.info("Dong chuyen %s", self.chuyen)
             self.chuyen = None
+
+    def _luu_thong_ke(self):
+        g = self.giay_muc
+        self.db.x("UPDATE thong_ke SET giay_muc0=?, giay_muc1=?, giay_muc2=?, giay_muc3=?, giay_khong_vision=? WHERE chuyen_id=?",
+                  (round(g[0], 1), round(g[1], 1), round(g[2], 1), round(g[3], 1), round(self.giay_khong_vision, 1), self.chuyen))
+        self.db.x("UPDATE chuyen SET ket_thuc=? WHERE id=?", (bay_gio(), self.chuyen))
 
     def _vi_tri_hien_tai(self):
         g = self.gps
@@ -99,9 +93,15 @@ class NhatKy:
             return {"lat": g["lat"], "lng": g["lng"], "kmh": g["toc_do_kmh"]}
         return {"lat": None, "lng": None, "kmh": None}
 
-    def _ghi_thong_ke(self):
-        self._ghi({"loai": "thong_ke", "giay_muc": [round(x, 1) for x in self.giay_muc],
-                   "giay_khong_vision": round(self.giay_khong_vision, 1)})
+    def _ghi_su_kien(self, sk):
+        cot = ("loai", "tg", "ket_thuc", "ben", "muc_max", "lop", "vung", "nan_lai_s", "anh", "giu", "su_kien", "cai_quai",
+               "lat", "lng", "kmh")
+        sk = {k: sk.get(k) for k in cot}
+        self.db.x(f"INSERT INTO su_kien(chuyen_id, {', '.join(cot)}) VALUES (?{', ?' * len(cot)})",
+                  (self.chuyen, *[sk[k] for k in cot]))
+        if self.khi_su_kien and sk["loai"] in ("ke_xe_lon", "imu"):
+            cid = self.chuyen
+            threading.Thread(target=self.khi_su_kien, args=(cid, sk), daemon=True).start()
 
     # ------------------------------------------------------------------ lan ke xe lon
     def _dong_tap(self):
@@ -109,12 +109,8 @@ class NhatKy:
             return
         tap = self.tap
         self.tap = None
-        tap.pop("_muc_xe", None)
-        tap["ket_thuc"] = round(time.time(), 3)
-        tap["ben"] = "hai_ben" if len(tap["ben"]) > 1 else (tap["ben"][0] if tap["ben"] else None)
-        tap["loai"] = "ke_xe_lon"
-        tap["tg"] = tap["bat_dau"]
-        self._ghi(tap)
+        ben = "hai_ben" if len(tap["ben"]) > 1 else (tap["ben"][0] if tap["ben"] else None)
+        self._ghi_su_kien(dict(tap, loai="ke_xe_lon", tg=tap["bat_dau"], ket_thuc=bay_gio(), ben=ben, giu=int(tap["giu"])))
 
     def _vision(self, msg):
         now = time.monotonic()
@@ -138,8 +134,8 @@ class NhatKy:
             return
         ben = [b for b, lv in (("trai", mt), ("phai", mp)) if lv >= 2]
         if self.tap is None:
-            self.tap = {"bat_dau": round(time.time(), 3), "ben": [], "muc_max": m, "lop": None, "vung": None,
-                        "nan_lai_s": None, "anh": None, "giu": False, "id_xe": None}
+            self.tap = {"bat_dau": bay_gio(), "ben": [], "muc_max": m, "lop": None, "vung": None,
+                        "nan_lai_s": None, "anh": None, "giu": False, "id_xe": None, "_muc_xe": 0}
             self.tap.update(self._vi_tri_hien_tai())
         tap = self.tap
         for b in ben:
@@ -149,136 +145,171 @@ class NhatKy:
         tap["giu"] = tap["giu"] or bool(msg.get("giu_trai") and mt >= 2) or bool(msg.get("giu_phai") and mp >= 2)
         if msg.get("anh_canh_bao") and not tap["anh"]:
             tap["anh"] = msg["anh_canh_bao"]
-        # Xe gay canh bao: xe muc cao nhat, o ben dang canh bao (hoac ngay truoc mat)
         ung = [x for x in msg.get("xe", []) if x.get("muc", 0) >= 2 and x.get("ben") in ben + ["giua"]]
         if not ung and tap["id_xe"] is None:  # dang giu canh bao: lay xe lon vua thay ben do (<= 3 s)
             ung = [g[1] for b in ben for g in [self.xe_gan.get(b)] if g and now - g[0] <= 3.0]
         if ung:
             x = max(ung, key=lambda x: (x.get("muc", 0), x.get("nan_lai_s") or 0))
-            if tap["id_xe"] is None or x.get("muc", 0) >= tap.get("_muc_xe", 0):
-                tap["id_xe"], tap["lop"], tap["vung"], tap["_muc_xe"] = x["id"], x["lop"], x["vung"], x["muc"]
+            if tap["id_xe"] is None or x.get("muc", 0) >= tap["_muc_xe"]:
+                tap["id_xe"], tap["lop"], tap["vung"], tap["_muc_xe"] = x["id"], x["lop"], x["vung"], x.get("muc", 0)
             if x.get("nan_lai_s") is not None:
                 tap["nan_lai_s"] = round(max(tap["nan_lai_s"] or 0, x["nan_lai_s"]), 1)
 
     # ------------------------------------------------------------------ nhan goi
     def on_goi(self, src, msg):
         if not isinstance(msg, dict) or hop_dong.kiem(src, msg):
-            return  # goi sai hop dong: khong ghi du lieu sai (suc khoe luong da ghi loi nay)
+            return  # goi sai hop dong: khong ghi du lieu sai (trang Thiet bi da bao loi nay)
         with self._lock:
             if src == "nguon" and msg.get("ok"):
-                if msg.get("sap_tat") and self._f is not None:
+                if msg.get("sap_tat") and self.chuyen is not None:
                     threading.Thread(target=self.dong_chuyen, daemon=True).start()
                     return
-                if msg.get("chia_khoa_bat") and self._f is None:
+                if msg.get("chia_khoa_bat") and self.chuyen is None:
                     threading.Thread(target=self.mo_chuyen, daemon=True).start()
                     return
-            if self._f is None:
+            if self.chuyen is None:
                 return
             if src == "gps":
                 if msg.get("ok"):
                     self.gps = dict(msg, _nhan=time.monotonic())
                     if time.monotonic() - self.t_vi_tri >= 1.0:
                         self.t_vi_tri = time.monotonic()
-                        self._ghi({"loai": "vi_tri", "lat": msg["lat"], "lng": msg["lng"], "kmh": msg["toc_do_kmh"]})
+                        self.db.x("INSERT INTO diem_gps(chuyen_id, tg, lat, lng, kmh) VALUES (?,?,?,?,?)",
+                                  (self.chuyen, bay_gio(), msg["lat"], msg["lng"], msg["toc_do_kmh"]))
             elif src == "vision":
                 self._vision(msg)
             elif src == "imu" and msg.get("ok"):
                 for ten in TEN_SU_KIEN_IMU:
                     if msg.get(ten) and not self.imu_truoc.get(ten):
-                        self._ghi(dict({"loai": "imu", "su_kien": ten}, **self._vi_tri_hien_tai()))
+                        self._ghi_su_kien(dict({"loai": "imu", "su_kien": ten, "tg": bay_gio()}, **self._vi_tri_hien_tai()))
                     self.imu_truoc[ten] = msg.get(ten)
             elif src == "helmet" and msg.get("ok"):
                 if msg.get("cai_quai") != self.mu_truoc:
                     self.mu_truoc = msg.get("cai_quai")
-                    self._ghi({"loai": "mu", "cai_quai": self.mu_truoc})
+                    self._ghi_su_kien({"loai": "mu", "tg": bay_gio(), "cai_quai": int(bool(self.mu_truoc))})
             elif src == "app_phat_lai" and not self.da_ghi_phat_lai:
                 self.da_ghi_phat_lai = True
-                self._ghi({"loai": "phat_lai", "ban_ghi": msg.get("ban_ghi"), "gps_gia": msg.get("gps_gia")})
+                self.db.x("UPDATE chuyen SET phat_lai=1, gps_gia=? WHERE id=?", (1 if msg.get("gps_gia") else 0, self.chuyen))
             if time.monotonic() - self.t_thong_ke >= 30:
                 self.t_thong_ke = time.monotonic()
-                self._ghi_thong_ke()
+                self._luu_thong_ke()
 
     def cap_nhat_suc_khoe(self, suc_khoe):
         """Goi dinh ky (moi giay): ghi lai khi trang thai mot luong doi."""
         with self._lock:
             # 5 s dau chuyen: cac module vua bat chua kip gui goi, khong ghi thanh loi
-            if self._f is None or time.monotonic() - self.t_mo < 5.0:
+            if self.chuyen is None or time.monotonic() - self.t_mo < 5.0:
                 return
             for s in suc_khoe:
                 if s["luong"].startswith("app"):
                     continue
-                tt = s["trang_thai"]
-                if self.luong_truoc.get(s["luong"]) != tt:
-                    self.luong_truoc[s["luong"]] = tt
-                    self._ghi({"loai": "luong", "luong": s["luong"], "trang_thai": tt, "ly_do": s["ly_do"]})
+                if self.luong_truoc.get(s["luong"]) != s["trang_thai"]:
+                    self.luong_truoc[s["luong"]] = s["trang_thai"]
+                    self.db.x("INSERT INTO su_co(chuyen_id, tg, luong, trang_thai, ly_do) VALUES (?,?,?,?,?)",
+                              (self.chuyen, bay_gio(), s["luong"], s["trang_thai"], s["ly_do"]))
+
+    def vi_tri_truc_tiep(self):
+        """Vi tri xe neu dang co chuyen va GPS moi (<= 10 s). Khong co chuyen thi khong co vi tri (muc 8)."""
+        with self._lock:
+            if self.chuyen is None:
+                return None
+            g = self.gps
+            if not g or time.monotonic() - g.get("_nhan", 0) > 10:
+                return {"chuyen": self.chuyen, "lat": None, "lng": None, "kmh": None}
+            return {"chuyen": self.chuyen, "lat": g["lat"], "lng": g["lng"], "kmh": g["toc_do_kmh"],
+                    "tuoi_s": round(time.monotonic() - g["_nhan"], 1)}
 
     # ------------------------------------------------------------------ doc lai
-    def _doc(self, chuyen):
-        if not chuyen.replace("_", "").isdigit():
-            return None
-        duong = os.path.join(self.thu_muc, chuyen + ".jsonl")
-        try:
-            with open(duong, encoding="utf-8") as f:
-                out = []
-                for dong in f:
-                    try:
-                        out.append(json.loads(dong))
-                    except ValueError:
-                        pass  # dong cuoi do dang (mat dien)
-                return out
-        except OSError:
-            return None
-
-    @staticmethod
-    def tom_tat(chuyen, recs):
-        vi_tri = [(r["lat"], r["lng"]) for r in recs if r.get("loai") == "vi_tri" and r.get("lat") is not None]
-        km = sum(khoang_cach_m(a, b) for a, b in zip(vi_tri, vi_tri[1:])) / 1000.0
-        ke = [r for r in recs if r.get("loai") == "ke_xe_lon"]
-        imu = [r for r in recs if r.get("loai") == "imu"]
-        tk = ([r for r in recs if r.get("loai") == "thong_ke"] or [{}])[-1]
-        giay_muc = tk.get("giay_muc", [0, 0, 0, 0])
-        tg = [r["tg"] for r in recs if "tg" in r]
-        phat_lai = next((r for r in recs if r.get("loai") == "phat_lai"), None)
-        # Diem an toan (thu nghiem): tru theo so lan ke xe lon, muc 3, su kien IMU, thoi gian o muc >= 2
-        diem = 100.0
-        diem -= sum(12 if r.get("muc_max", 2) >= 3 else 6 for r in ke)
-        diem -= sum(10 if r.get("su_kien") == "nga" else 3 for r in imu if r.get("su_kien") != "but_toc")
-        diem -= min(20.0, 0.5 * (giay_muc[2] + giay_muc[3]))
+    def tom_tat(self, c):
+        cid = c["id"]
+        diem = self.db.q("SELECT lat, lng FROM diem_gps WHERE chuyen_id=? ORDER BY tg", (cid,))
+        km = sum(khoang_cach_m((a["lat"], a["lng"]), (b["lat"], b["lng"])) for a, b in zip(diem, diem[1:])) / 1000.0
+        ke = self.db.q("SELECT muc_max FROM su_kien WHERE chuyen_id=? AND loai='ke_xe_lon'", (cid,))
+        imu = self.db.q("SELECT su_kien FROM su_kien WHERE chuyen_id=? AND loai='imu'", (cid,))
+        tk = self.db.q1("SELECT * FROM thong_ke WHERE chuyen_id=?", (cid,)) or {}
+        giay_muc = [tk.get(f"giay_muc{i}", 0) for i in range(4)]
+        # Diem an toan (thu nghiem): tru theo so lan sat xe lon, muc 3, su kien IMU, thoi gian o muc >= 2
+        d = 100.0
+        d -= sum(12 if (r["muc_max"] or 2) >= 3 else 6 for r in ke)
+        d -= sum(10 if r["su_kien"] == "nga" else 3 for r in imu if r["su_kien"] != "but_toc")
+        d -= min(20.0, 0.5 * (giay_muc[2] + giay_muc[3]))
         return {
-            "id": chuyen, "bat_dau": min(tg) if tg else None, "ket_thuc": max(tg) if tg else None,
-            "da_ket_thuc": any(r.get("loai") == "ket_thuc" for r in recs),
-            "quang_duong_km": round(km, 2), "so_lan_ke": len(ke), "so_muc3": sum(1 for r in ke if r.get("muc_max", 0) >= 3),
+            "id": cid, "bat_dau": c["bat_dau"], "ket_thuc": c["ket_thuc"], "da_ket_thuc": bool(c["da_ket_thuc"]),
+            "quang_duong_km": round(km, 2), "so_lan_ke": len(ke), "so_muc3": sum(1 for r in ke if (r["muc_max"] or 0) >= 3),
             "so_su_kien_imu": len(imu), "giay_muc": giay_muc, "giay_khong_vision": tk.get("giay_khong_vision", 0),
-            "co_gps": bool(vi_tri), "phat_lai": phat_lai is not None,
-            "gps_gia": bool(phat_lai and phat_lai.get("gps_gia")),
-            "diem": int(round(max(0.0, min(100.0, diem)))),
+            "co_gps": bool(diem), "phat_lai": bool(c["phat_lai"]), "gps_gia": bool(c["gps_gia"]),
+            "diem": int(round(max(0.0, min(100.0, d)))), "dang_chay": cid == self.chuyen,
         }
 
-    def danh_sach(self):
+    def danh_sach(self, gioi_han=100):
         out = []
-        for ten in sorted(os.listdir(self.thu_muc), reverse=True):
-            if not ten.endswith(".jsonl"):
-                continue
-            chuyen = ten[:-6]
-            recs = self._doc(chuyen)
-            if not recs:
-                continue
-            tt = self.tom_tat(chuyen, recs)
-            dang_chay = chuyen == self.chuyen
+        for c in self.db.q("SELECT * FROM chuyen WHERE kit_id=? ORDER BY bat_dau DESC LIMIT ?", (self.kit_id, gioi_han)):
+            tt = self.tom_tat(c)
             # An chuyen rong (bat app vai giay roi tat, khong co du lieu)
-            if not dang_chay and not tt["co_gps"] and tt["so_lan_ke"] == 0 and sum(tt["giay_muc"]) < 5:
+            if not tt["dang_chay"] and not tt["co_gps"] and tt["so_lan_ke"] == 0 and sum(tt["giay_muc"]) < 5:
                 continue
-            tt["dang_chay"] = dang_chay
             out.append(tt)
         return out
 
-    def chi_tiet(self, chuyen):
-        recs = self._doc(chuyen)
-        if recs is None:
+    def chi_tiet(self, cid, xem_su_kien=True, xem_su_co=True):
+        c = self.db.q1("SELECT * FROM chuyen WHERE id=? AND kit_id=?", (cid, self.kit_id))
+        if not c:
             return None
+        sk = self.db.q("SELECT * FROM su_kien WHERE chuyen_id=? ORDER BY tg", (cid,)) if xem_su_kien else []
+        for e in sk:
+            e["bat_dau"] = e["tg"]
+            e["giu"] = bool(e["giu"])
         return {
-            "tom_tat": dict(self.tom_tat(chuyen, recs), dang_chay=chuyen == self.chuyen),
-            "duong_di": [[r["lat"], r["lng"]] for r in recs if r.get("loai") == "vi_tri" and r.get("lat") is not None],
-            "su_kien": [r for r in recs if r.get("loai") in ("ke_xe_lon", "imu", "mu")],
-            "luong": [r for r in recs if r.get("loai") == "luong"],
+            "tom_tat": self.tom_tat(c),
+            "duong_di": [[r["lat"], r["lng"]] for r in self.db.q("SELECT lat, lng FROM diem_gps WHERE chuyen_id=? ORDER BY tg", (cid,))],
+            "su_kien": sk,
+            "luong": self.db.q("SELECT tg, luong, trang_thai, ly_do FROM su_co WHERE chuyen_id=? ORDER BY tg", (cid,)) if xem_su_co else [],
         }
+
+    def su_kien_gan_day(self, gioi_han=100):
+        """Canh bao an toan cua kit (cho phu huynh co quyen canh bao)."""
+        return self.db.q("""SELECT s.*, s.tg bat_dau FROM su_kien s JOIN chuyen c ON c.id=s.chuyen_id
+                            WHERE c.kit_id=? AND s.loai IN ('ke_xe_lon','imu') ORDER BY s.tg DESC LIMIT ?""",
+                         (self.kit_id, gioi_han))
+
+    # ------------------------------------------------------------------ nhap ban cu (file JSONL)
+    def nhap_jsonl(self, thu_muc):
+        if not os.path.isdir(thu_muc):
+            return 0
+        n = 0
+        for ten in sorted(os.listdir(thu_muc)):
+            cid = ten[:-6]
+            if not ten.endswith(".jsonl") or self.db.q1("SELECT id FROM chuyen WHERE id=?", (cid,)):
+                continue
+            with open(os.path.join(thu_muc, ten), encoding="utf-8") as f:
+                recs = []
+                for dong in f:
+                    try:
+                        recs.append(json.loads(dong))
+                    except ValueError:
+                        pass
+            tg = [r["tg"] for r in recs if "tg" in r]
+            if not tg:
+                continue
+            pl = next((r for r in recs if r.get("loai") == "phat_lai"), None)
+            tk = ([r for r in recs if r.get("loai") == "thong_ke"] or [{}])[-1]
+            g = tk.get("giay_muc", [0, 0, 0, 0])
+            with self.db.giao_dich() as db:
+                db._c.execute("INSERT INTO chuyen(id, kit_id, bat_dau, ket_thuc, da_ket_thuc, phat_lai, gps_gia) VALUES (?,?,?,?,1,?,?)",
+                              (cid, self.kit_id, min(tg), max(tg), 1 if pl else 0, 1 if pl and pl.get("gps_gia") else 0))
+                db._c.execute("INSERT INTO thong_ke VALUES (?,?,?,?,?,?)", (cid, *g, tk.get("giay_khong_vision", 0)))
+                for r in recs:
+                    l = r.get("loai")
+                    if l == "vi_tri" and r.get("lat") is not None:
+                        db._c.execute("INSERT INTO diem_gps VALUES (?,?,?,?,?)", (cid, r["tg"], r["lat"], r["lng"], r.get("kmh")))
+                    elif l in ("ke_xe_lon", "imu", "mu"):
+                        db._c.execute("""INSERT INTO su_kien(chuyen_id, loai, tg, ket_thuc, ben, muc_max, lop, vung, nan_lai_s, anh, giu,
+                                         su_kien, cai_quai, lat, lng, kmh) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                      (cid, l, r.get("bat_dau", r["tg"]), r.get("ket_thuc"), r.get("ben"), r.get("muc_max"),
+                                       r.get("lop"), r.get("vung"), r.get("nan_lai_s"), r.get("anh"), int(bool(r.get("giu"))),
+                                       r.get("su_kien"), None if r.get("cai_quai") is None else int(bool(r["cai_quai"])),
+                                       r.get("lat"), r.get("lng"), r.get("kmh")))
+                    elif l == "luong":
+                        db._c.execute("INSERT INTO su_co VALUES (?,?,?,?,?)", (cid, r["tg"], r["luong"], r["trang_thai"], r.get("ly_do")))
+            n += 1
+        return n
