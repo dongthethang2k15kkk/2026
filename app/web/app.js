@@ -407,11 +407,7 @@ function ganAnh(el) {
     $("anh-to").querySelector("img").src = img.src; $("anh-to").classList.remove("hidden");
   }));
 }
-let _offline = null;
 function lopNen() {
-  // Nen ban do: thu muc offline tren Pi neu co (data/ban_do), khong thi OpenStreetMap (can Internet)
-  const l = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" });
-  if (_offline === null) fetch("/ban_do/0/0/0.png").then((r) => { _offline = r.ok; if (r.ok) l.setUrl("/ban_do/{z}/{x}/{y}.png"); }).catch(() => {});
-  else if (_offline) l.setUrl("/ban_do/{z}/{x}/{y}.png");
-  return l;
+  // Nen ban do lay qua Pi: Pi tai tu OpenStreetMap va luu lai (data/ban_do), dien thoai khong can Internet
+  return L.tileLayer("/ban_do/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
 }

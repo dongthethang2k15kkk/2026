@@ -54,6 +54,42 @@ class UngDung:
             log.info("Da nhap %d chuyen tu file JSONL cu", n)
         self.bus = TheoDoiBus(on_goi=self.nk.on_goi)
         self._bao_cuoi = {}  # (phu_huynh, loai) -> thoi diem bao cuoi (2 phut moi loai mot lan)
+        self._tai_o = threading.Semaphore(2)   # OSM: toi da 2 ket noi cung luc
+        self._o_loi = {}                       # o ban do tai loi -> thoi diem (60 s moi thu lai)
+
+    # ------------------------------------------------------------------ ban do: Pi tai ho va luu lai
+    def o_ban_do(self, z, x, y):
+        """Duong dan file o ban do. Chua co thi tai tu OpenStreetMap (Pi co mang) va luu vao --ban-do,
+        de dien thoai khong can Internet va lan sau (ke ca luc demo khong mang) van co. None neu khong co."""
+        if not (0 <= z <= 19 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+            return None
+        duong = os.path.join(self.args.ban_do, str(z), str(x), f"{y}.png")
+        if os.path.exists(duong):
+            return duong
+        khoa = (z, x, y)
+        if time.time() - self._o_loi.get(khoa, 0) < 60:
+            return None
+        import urllib.request
+        with self._tai_o:
+            if os.path.exists(duong):
+                return duong
+            try:
+                req = urllib.request.Request(f"https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+                                             headers={"User-Agent": "HocTuDuong-ATGT2026/1.0 (bo kit an toan giao thong; bo nho dem tren Pi)"})
+                with urllib.request.urlopen(req, timeout=6) as r:
+                    data = r.read()
+                if not data.startswith(b"\x89PNG"):
+                    raise ValueError("khong phai PNG")
+                os.makedirs(os.path.dirname(duong), exist_ok=True)
+                tam = duong + ".tam"
+                with open(tam, "wb") as f:
+                    f.write(data)
+                os.replace(tam, duong)  # ghi xong moi doi ten: khong de lai file do dang
+                return duong
+            except (OSError, ValueError) as e:
+                self._o_loi[khoa] = time.time()
+                log.warning("Khong tai duoc o ban do %s/%s/%s: %s", z, x, y, e)
+                return None
 
     # ------------------------------------------------------------------ canh bao cho phu huynh
     def bao_phu_huynh(self, chuyen_id, sk):
@@ -179,9 +215,10 @@ def tao_handler(ud: UngDung):
                 m = re.fullmatch(r"/web/([A-Za-z0-9_./-]+)", p)
                 if m and ".." not in m.group(1):
                     return self._file(os.path.join(WEB, m.group(1)), cache="vendor/" in p)
-                m = re.fullmatch(r"/ban_do/(\d+)/(\d+)/(\d+)\.png", p)
+                m = re.fullmatch(r"/ban_do/(\d{1,2})/(\d{1,7})/(\d{1,7})\.png", p)
                 if m:
-                    return self._file(os.path.join(ud.args.ban_do, *m.groups()) + ".png", cache=True)
+                    duong = ud.o_ban_do(*map(int, m.groups()))
+                    return self._file(duong, cache=True) if duong else self._gui(404, {"loi": "Không có ô bản đồ này"})
                 u = self._nguoi()
                 if not u:
                     return self._gui(401, {"loi": "Chưa đăng nhập"})

@@ -56,7 +56,7 @@ const PH = (() => {
     try { v = await api(`/api/ph/vi_tri?hs=${c.hoc_sinh_id}`); } catch (e) { khoi.classList.add("hidden"); return; }
     if (!v.dang_di) { khoi.classList.add("hidden"); return; }
     khoi.classList.remove("hidden");
-    $("ph-tt-tieu-de").textContent = `${c.ho_ten} đang đi`;
+    $("ph-tt-tieu-de").textContent = v.lat == null ? `${c.ho_ten} đang đi · chờ GPS` : `${c.ho_ten} đang đi`;
     if (!banDo) {
       banDo = L.map("ph-ban-do", { zoomControl: false });
       lopNen().addTo(banDo);
