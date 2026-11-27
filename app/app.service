@@ -1,0 +1,19 @@
+# systemd: tu chay app khi Pi khoi dong, tu chay lai neu chet.
+# Cai (mot lan):
+#   sudo cp app.service /etc/systemd/system/atgt-app.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now atgt-app
+# Xem log:    journalctl -u atgt-app -f
+# Dung han:   sudo systemctl disable --now atgt-app
+[Unit]
+Description=ATGT app: app Hoc tu duong: nhat ky chuyen di + web cong 8000
+After=local-fs.target
+
+[Service]
+User=orangepi
+WorkingDirectory=/home/orangepi/ATGT2026/MAIN
+ExecStart=/home/orangepi/ATGT2026/MAIN/app/chay_xe.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

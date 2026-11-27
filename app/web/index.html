@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Học từ đường</title>
+<link rel="manifest" href="/web/manifest.json">
+<link rel="icon" href="/web/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/web/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Học từ đường</div>
+  <div id="badge-phat-lai" class="badge warn hidden">PHÁT LẠI</div>
+  <div id="badge-gps-gia" class="badge warn hidden">GPS giả lập</div>
+  <div class="spacer"></div>
+  <div id="ket-noi" class="dot off" title="Kết nối tới xe"></div>
+</header>
+
+<main>
+  <!-- ======================= RADAR ======================= -->
+  <section id="tab-radar" class="tab active">
+    <div class="radar-wrap">
+      <div id="ben-trai" class="side lv0"><div class="side-num">–</div><div class="side-txt">Trái</div></div>
+      <div class="radar-center">
+        <canvas id="radar"></canvas>
+        <div id="radar-loi" class="radar-loi hidden"></div>
+      </div>
+      <div id="ben-phai" class="side lv0"><div class="side-num">–</div><div class="side-txt">Phải</div></div>
+    </div>
+    <div id="thong-bao" class="banner lv0">Đang kết nối tới xe…</div>
+    <div class="chips">
+      <div class="chip"><span class="k">Tốc độ</span><span id="c-toc-do" class="v">–</span></div>
+      <div class="chip"><span class="k">Mũ</span><span id="c-mu" class="v">–</span></div>
+      <div class="chip"><span class="k">Camera</span><span id="c-cam" class="v">–</span></div>
+      <div class="chip"><span class="k">Đèn / còi</span><span id="c-output" class="v">–</span></div>
+    </div>
+    <div id="su-kien-imu" class="imu-flash hidden"></div>
+  </section>
+
+  <!-- ======================= CHUYẾN ĐI ======================= -->
+  <section id="tab-chuyen" class="tab">
+    <div id="ds-chuyen" class="list"></div>
+    <div id="ct-chuyen" class="hidden">
+      <button class="back" id="ve-ds">‹ Tất cả chuyến đi</button>
+      <div id="ct-tom-tat"></div>
+      <div id="ban-do" class="map"></div>
+      <h3 class="sec">Những lần kè xe lớn</h3>
+      <div id="ct-su-kien" class="list"></div>
+      <h3 class="sec">Module lỗi trong chuyến</h3>
+      <div id="ct-luong" class="list small"></div>
+    </div>
+  </section>
+
+  <!-- ======================= HỌC ======================= -->
+  <section id="tab-hoc" class="tab">
+    <div class="hoc-head">
+      <div><div class="k">Điểm</div><div id="hoc-diem" class="big">0</div></div>
+      <div><div class="k">Chuỗi đúng</div><div id="hoc-chuoi" class="big">0</div></div>
+      <div><div class="k">Từ chuyến đi của bạn</div><div id="hoc-nguon" class="big">0</div></div>
+    </div>
+    <div id="hoc-the" class="quiz"></div>
+  </section>
+
+  <!-- ======================= TÌNH TRẠNG ======================= -->
+  <section id="tab-tinh-trang" class="tab">
+    <div id="tt-ket-luan" class="verdict"></div>
+    <div id="tt-luong" class="list"></div>
+    <p class="note">App chỉ hiện đúng những gì các module gửi lên. Mỗi luồng được kiểm theo
+      <code>hop_dong.py</code> của chính module đó. Luồng nào đỏ thì phần app dùng luồng đó sẽ trống,
+      và lỗi nằm ở module ghi bên cạnh.</p>
+  </section>
+</main>
+
+<nav class="bottom">
+  <button data-tab="tab-radar" class="active"><span class="ico">◎</span>Radar</button>
+  <button data-tab="tab-chuyen"><span class="ico">⌁</span>Chuyến đi</button>
+  <button data-tab="tab-hoc"><span class="ico">✎</span>Học</button>
+  <button data-tab="tab-tinh-trang"><span class="ico">⚙</span>Tình trạng<span id="nav-loi" class="nav-dot hidden"></span></button>
+</nav>
+
+<div id="anh-to" class="lightbox hidden"><img alt=""></div>
+
+<script src="/web/vendor/leaflet/leaflet.js"></script>
+<script src="/web/noi_dung.js"></script>
+<script src="/web/radar.js"></script>
+<script src="/web/hoc.js"></script>
+<script src="/web/app.js"></script>
+</body>
+</html>
