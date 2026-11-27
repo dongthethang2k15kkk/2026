@@ -86,7 +86,7 @@ const Hoc = (() => {
     if (k === c.dung) { luu.diem += 10; luu.chuoi += 1; } else { nut[k].classList.add("wrong"); luu.chuoi = 0; }
     capNhatDiem();
     const g = document.createElement("div"); g.className = "lesson"; g.textContent = c.giai; el.appendChild(g);
-    const n = document.createElement("button"); n.className = "next"; n.textContent = "Câu tiếp";
+    const n = document.createElement("button"); n.className = "btn next"; n.textContent = "Câu tiếp";
     n.onclick = () => { i++; hien(); }; el.appendChild(n);
   }
 

@@ -18,15 +18,23 @@
   };
 
   // ------------------------------------------------------------------ tab (dia chi #chuyen, #hoc, #tinh-trang mo thang tab do)
+  const TIEU_DE = { "tab-radar": "Radar điểm mù", "tab-chuyen": "Chuyến đi", "tab-hoc": "Ôn tập", "tab-tinh-trang": "Tình trạng module" };
   function moTab(tab) {
-    document.querySelectorAll("nav.bottom button").forEach((x) => x.classList.toggle("active", x.dataset.tab === tab));
+    document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x.dataset.tab === tab));
     document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === tab));
+    $("tieu-de").textContent = TIEU_DE[tab];
+    dongMenu();
+    window.scrollTo(0, 0);
     if (tab === "tab-chuyen") napDanhSach();
     if (tab === "tab-hoc") Hoc.nap();
     if (tab === "tab-tinh-trang") veTinhTrang();
     history.replaceState(null, "", tab === "tab-radar" ? location.pathname : "#" + tab.slice(4));
   }
-  document.querySelectorAll("nav.bottom button").forEach((b) => b.addEventListener("click", () => moTab(b.dataset.tab)));
+  document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); moTab(b.dataset.tab); }));
+  // Ngan keo sidebar tren dien thoai (nut ☰ nhu web lab)
+  function dongMenu() { $("sidebar").classList.remove("open"); $("scrim").classList.remove("show"); }
+  $("mo-menu").addEventListener("click", () => { $("sidebar").classList.add("open"); $("scrim").classList.add("show"); });
+  $("scrim").addEventListener("click", dongMenu);
 
   // ------------------------------------------------------------------ ket noi truc tiep
   function ketNoi() {
@@ -36,11 +44,17 @@
       tLast = Date.now();
       capNhat();
     };
-    es.onerror = () => { $("ket-noi").className = "dot off"; };
+    es.onerror = () => { daKetNoi(false); };
+  }
+  function daKetNoi(on) {
+    $("ket-noi").className = "dot " + (on ? "on" : "off");
+    $("sb-ket-noi").className = "r " + (on ? "" : "off");
+    $("sb-ket-noi").textContent = on ? "Đang kết nối" : "Mất kết nối";
+    if (on && snap) $("sb-chuyen").textContent = snap.chuyen ? `Đang ghi chuyến ${snap.chuyen.slice(9, 11)}:${snap.chuyen.slice(11, 13)}` : "Không ghi chuyến";
   }
   setInterval(() => {
     if (Date.now() - tLast > 2000) {
-      $("ket-noi").className = "dot off";
+      daKetNoi(false);
       $("thong-bao").className = "banner lverr";
       $("thong-bao").textContent = "Mất kết nối tới xe (app trên Pi không trả lời). Kiểm tra Wi-Fi.";
     }
@@ -55,7 +69,7 @@
 
   let imuTruoc = {};
   function capNhat() {
-    $("ket-noi").className = "dot on";
+    daKetNoi(true);
     const g = snap.goi, v = g.vision;
     const pl = g.app_phat_lai;
     $("badge-phat-lai").classList.toggle("hidden", !pl);
@@ -106,7 +120,7 @@
     }
     // Cham do tren tab tinh trang
     const xau = snap.suc_khoe.filter((s) => s.trang_thai !== "tot" && !s.luong.startsWith("app"));
-    $("nav-loi").classList.toggle("hidden", xau.length === 0);
+    document.querySelectorAll(".loi-dot").forEach((d) => d.classList.toggle("hidden", xau.length === 0));
     if ($("tab-tinh-trang").classList.contains("active")) veTinhTrang();
     if (!veRadar) { veRadar = true; requestAnimationFrame(() => { veRadar = false; Radar.ve($("radar"), ok ? v : null); }); }
   }
@@ -132,13 +146,14 @@
         `• <b>${s.luong}</b>${s.phu_trach ? ` (phụ trách: ${esc(s.phu_trach)})` : ""}: ${TT[s.trang_thai]}. ` +
         `Ảnh hưởng: ${DUNG_CHO[s.luong] || "luồng này"}.`).join("<br>");
     }
+    $("tt-dem").textContent = `${ds.length - xau.length}/${ds.length} luồng tốt`;
     $("tt-luong").innerHTML = ds.map((s) => `
-      <div class="card stream">
-        <div class="led ${s.trang_thai}"></div>
-        <div><div class="name">${s.luong} <span class="why">· cổng ${s.cong}</span></div>
+      <div class="row">
+        <i class="led ${s.trang_thai}"></i>
+        <div><div class="name">${s.luong} <span class="port">· cổng ${s.cong}</span></div>
           <div class="why">${TT[s.trang_thai]}${s.ly_do ? ": " + esc(s.ly_do) : ""}</div>
           <div class="dung">Dùng cho: ${DUNG_CHO[s.luong] || "phát lại"}${s.phu_trach ? " · phụ trách: " + esc(s.phu_trach) : ""}</div></div>
-        <div class="rate">${s.tan_so.toFixed(1)}/${s.can_tan_so} gói/s<br>${s.so_sai ? `<span style="color:#ff7b72">${s.so_sai} gói sai</span>` : ""}</div>
+        <div class="rate">${s.tan_so.toFixed(1)}/${s.can_tan_so} gói/s${s.so_sai ? `<br><span class="sai">${s.so_sai} gói sai</span>` : ""}</div>
       </div>`).join("");
   }
 
@@ -193,13 +208,14 @@
         <div class="info"><div class="t1">Chuyến ${t.bat_dau ? fmtNgay(t.bat_dau) : id}</div>
         <div class="t2">Điểm an toàn (thử nghiệm): trừ theo số lần kè xe lớn, mức 3, phanh gấp / ngã, thời gian ở mức 2+</div>
         <div class="tags">${t.phat_lai ? '<span class="tag warn">dữ liệu phát lại</span>' : ""}${t.gps_gia ? '<span class="tag warn">GPS giả lập</span>' : ""}</div></div></div>
-        <div class="stats">
+        <div class="stats3">
           <div class="stat"><div class="k">Quãng đường</div><div class="v">${t.quang_duong_km.toFixed(1)} km</div></div>
           <div class="stat"><div class="k">Kè xe lớn</div><div class="v">${t.so_lan_ke} lần</div></div>
           <div class="stat"><div class="k">Ở mức 2–3</div><div class="v">${fmtPhut(gm[2] + gm[3])}</div></div>
         </div></div>`;
     await taoBanDo();
     const mapEl = $("ban-do");
+    $("ban-do-trong").classList.toggle("hidden", ct.duong_di.length > 0);
     if (ct.duong_di.length) {
       mapEl.classList.remove("hidden");
       setTimeout(() => banDo.invalidateSize(), 50);
