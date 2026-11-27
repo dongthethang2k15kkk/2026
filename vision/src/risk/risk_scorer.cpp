@@ -59,10 +59,12 @@ RiskResult RiskScorer::update(const std::vector<const Track *> &tracks, const st
     std::set<int> seen;
 
     auto add = [&](int side, int level) {
-        if (side == SIDE_LEFT || side == SIDE_BOTH)
-            raw[0] = std::max(raw[0], level);
-        if (side == SIDE_RIGHT || side == SIDE_BOTH)
-            raw[1] = std::max(raw[1], level);
+        for (int s = 0; s < 2; s++)
+            if (side == s || side == SIDE_BOTH) {
+                raw[s] = std::max(raw[s], level);
+                if (level >= 2)
+                    r.visible_high[s] = true;
+            }
     };
     auto side_of_x = [](float x, float half_w) {
         return std::fabs(x) <= half_w ? SIDE_BOTH : (x < 0 ? SIDE_LEFT : SIDE_RIGHT);

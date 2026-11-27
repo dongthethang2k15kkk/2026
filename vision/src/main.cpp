@@ -382,6 +382,7 @@ int main(int argc, char **argv)
     double last_snap_t = -1e9, snap_until_t = -1e9;
     const double kSnapMinGap = 3.0;   // giay giua hai anh chup
     const double kSnapShowS = 2.0;    // ten anh nam trong goi tin bao lau
+    bool snapped[2] = {false, false}; // dot canh bao (muc >= 2) hien tai cua ben nay da co anh chua
 
     const bool threaded = cam.threaded();
     const double src_fps = cam.fps();
@@ -449,14 +450,23 @@ int main(int argc, char **argv)
         if (!tracks.empty())
             frames_with_veh++;
 
-        // Chup anh luc mot ben vua len muc >= 2 (ghi file o luong rieng, khong cham vong chinh)
-        if (!snap_dir.empty() && (risk.new_alarm[0] || risk.new_alarm[1]) && frame.t - last_snap_t >= kSnapMinGap) {
+        // Chup anh: moi dot canh bao (mot ben len muc >= 2) mot anh, vao luc THAY duoc xe gay ra canh bao
+        // (dang giu canh bao vi xe da mat dau thi chua chup). Ghi file o luong rieng, khong cham vong chinh.
+        bool want[2];
+        for (int k = 0; k < 2; k++) {
+            if (risk.level[k] < 2)
+                snapped[k] = false;
+            want[k] = risk.level[k] >= 2 && !snapped[k] && risk.visible_high[k];
+        }
+        if (!snap_dir.empty() && (want[0] || want[1]) && frame.t - last_snap_t >= kSnapMinGap) {
             cv::Mat shot = frame.bgr.clone();
             draw_tracks(shot, tracks, fps_now);
             draw_risk(shot, tracks, risk);
             if (map_on)
                 zmap.draw(shot, poses);
-            const char *side = risk.new_alarm[0] && risk.new_alarm[1] ? "hai_ben" : risk.new_alarm[0] ? "trai" : "phai";
+            const char *side = want[0] && want[1] ? "hai_ben" : want[0] ? "trai" : "phai";
+            snapped[0] = snapped[0] || want[0];
+            snapped[1] = snapped[1] || want[1];
             vs.anh_canh_bao = snapshot_name(side);
             const std::string path = snap_dir + "/" + vs.anh_canh_bao;
             std::thread([shot, path]() {

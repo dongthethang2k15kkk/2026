@@ -46,7 +46,8 @@ struct VehicleRisk {
 struct RiskResult {
     int level[2] = {0, 0};          // muc da chong nhap nhay: [trai, phai]
     bool holding[2] = {false, false};  // dang giu canh bao do xe lon mat dau ben do
-    bool new_alarm[2] = {false, false};  // vua len muc >= 2 o khung nay (de chup anh)
+    bool new_alarm[2] = {false, false};  // vua len muc >= 2 o khung nay
+    bool visible_high[2] = {false, false};  // co xe dang thay trong anh, muc tho >= 2, o ben nay (de chup anh)
     std::vector<VehicleRisk> vehicles;   // cung thu tu voi tracks dua vao
 };
 
