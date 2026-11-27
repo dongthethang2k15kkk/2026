@@ -8,12 +8,16 @@
  *   detector/  Yolo26Npu      YOLO26s tren NPU A733, giu car/bus/truck
  *   tracking/  ByteTracker    gan ID cho tung xe, tinh tau (dac ta 0.2 muc 2, 4)
  *   blindzone/ BlindZoneMap   ban do nhin tu tren xuong + vung mu (thu luong)
- *   io/        Config, UdpPublisher (hop dong: vision/README.md muc Dau ra, vision/hop_dong.py), MjpegServer, overlay
+ *   risk/      RiskScorer     muc canh bao 0-3 moi ben, nan lai, chot trang thai, chong nhap nhay (dac ta 0.2 muc 6)
+ *   io/       Config, UdpPublisher (hop dong: vision/README.md muc Dau ra, vision/hop_dong.py), MjpegServer, overlay
  *
  * Cach dung: xem kUsage ben duoi hoac vision/README.md.
  */
 #include <opencv2/core.hpp>
+#include <opencv2/imgcodecs.hpp>
 #include <opencv2/videoio.hpp>
+
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <atomic>
@@ -22,10 +26,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "blindzone/blindzone.hpp"
+#include "risk/risk_scorer.hpp"
 #include "camera/camera_source.hpp"
 #include "detector/yolo26_npu.hpp"
 #include "io/config.hpp"
@@ -57,9 +64,65 @@ const char *kUsage =
     "  -t <nguong>   nguong diem xe, mac dinh 0.4\n"
     "  -s <giay>     bat dau tu giay thu may cua file video (khong dung cho camera)\n"
     "  -map          ve ban do nhin tu tren xuong + vung mu len hinh (THU LUONG, met chua hieu chuan)\n"
+    "  -anh <thu_muc> chup anh (co ve khung, muc) moi lan mot ben vua len muc >= 2, ten file gui trong goi tin\n"
     "  -v            in tung xe cua moi khung\n"
     "  -rt           gia lap camera bang file video: chay theo nhip fps, cham thi bo khung\n"
     "  -http <cong>  xem truc tiep bang trinh duyet, vd. -http 8080 (cho mo trinh duyet roi moi chay)\n";
+
+// Tao thu muc (ca thu muc cha), nhu mkdir -p
+bool make_dirs(const std::string &path)
+{
+    std::string cur;
+    for (size_t i = 0; i <= path.size(); i++) {
+        if (i == path.size() || path[i] == '/') {
+            if (!cur.empty() && cur != "." && cur != "..")
+                mkdir(cur.c_str(), 0755);
+        }
+        if (i < path.size())
+            cur += path[i];
+    }
+    struct stat st;
+    return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+// Ten file anh theo gio that cua Pi: 20261128_153012_481_trai.jpg
+std::string snapshot_name(const char *side)
+{
+    const auto now = std::chrono::system_clock::now();
+    const std::time_t tt = std::chrono::system_clock::to_time_t(now);
+    const long ms = (long)(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000);
+    std::tm tm_local;
+    localtime_r(&tt, &tm_local);
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%04d%02d%02d_%02d%02d%02d_%03ld_%s.jpg", tm_local.tm_year + 1900,
+                  tm_local.tm_mon + 1, tm_local.tm_mday, tm_local.tm_hour, tm_local.tm_min, tm_local.tm_sec, ms, side);
+    return buf;
+}
+
+// Tham so muc canh bao (params.ini, dac ta muc 8)
+bool read_risk(Config &cfg, RiskScorer::Params &rp)
+{
+    cfg.get("dwell_s", rp.dwell_s);
+    cfg.get("dwell_gap_s", rp.dwell_gap_s);
+    cfg.get("approach_tau_s", rp.approach_tau_s);
+    cfg.get("approach_x_max_m", rp.approach_x_max_m);
+    cfg.get("zone_s_tau_s", rp.s_tau_s);
+    cfg.get("zone_p0_len_m", rp.p0_len_m);
+    cfg.get("zone_p0_g_max_m", rp.p0_g_max_m);
+    cfg.get("side_h_frac", rp.side_h_frac);
+    cfg.get("side_edge_frac", rp.edge_frac);
+    cfg.get("latch_max_s", rp.latch_max_s);
+    cfg.get("level_up_s", rp.up_s);
+    cfg.get("level_down_s", rp.down_s);
+    if (!(rp.dwell_s > 0 && rp.dwell_gap_s >= 0 && rp.approach_tau_s > 0 && rp.approach_x_max_m > 0 &&
+          rp.s_tau_s > 0 && rp.p0_len_m > 0 && rp.p0_g_max_m > 0 && rp.side_h_frac > 0 && rp.side_h_frac < 1 &&
+          rp.edge_frac >= 0 && rp.edge_frac < 0.5f && rp.latch_max_s >= 0 && rp.up_s >= 0 && rp.down_s >= 0)) {
+        std::fputs("Loi tham so muc canh bao: cac thoi gian, khoang cach > 0 (dwell_gap_s, latch_max_s, level_up_s, "
+                   "level_down_s >= 0), 0 < side_h_frac < 1, 0 <= side_edge_frac < 0.5\n", stderr);
+        return false;
+    }
+    return true;
+}
 
 // Tham so thuat toan (params.ini). Sai thi in loi va tra false.
 bool read_params(Config &cfg, ByteTracker::Params &tp, ZoneParams &zp)
@@ -123,7 +186,7 @@ void read_camera(Config &cfg, CameraConfig &cc)
 
 int main(int argc, char **argv)
 {
-    std::string model, input, out_path;
+    std::string model, input, out_path, snap_dir;
     std::vector<std::string> cfg_paths;
     int max_frames = 0;
     float thr = 0.4f;
@@ -144,6 +207,7 @@ int main(int argc, char **argv)
         else if (!std::strcmp(argv[i], "-t") && has_val) { thr = (float)std::atof(argv[++i]); thr_set = true; }
         else if (!std::strcmp(argv[i], "-c") && has_val) cfg_paths.push_back(argv[++i]);
         else if (!std::strcmp(argv[i], "-map")) map_on = true;
+        else if (!std::strcmp(argv[i], "-anh") && has_val) snap_dir = argv[++i];
         else if (!std::strcmp(argv[i], "-s") && has_val) start_s = std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "-v")) verbose = true;
         else if (!std::strcmp(argv[i], "-rt")) realtime = true;
@@ -171,6 +235,9 @@ int main(int argc, char **argv)
     ByteTracker::Params tp;
     ZoneParams zp;
     if (!read_params(cfg, tp, zp))
+        return 1;
+    RiskScorer::Params rp;
+    if (!read_risk(cfg, rp))
         return 1;
     CameraConfig cc;
     read_camera(cfg, cc);
@@ -215,6 +282,14 @@ int main(int argc, char **argv)
     }
     ByteTracker tracker(tp);
     BlindZoneMap zmap(zp);
+    RiskScorer scorer(rp, zp);
+    if (!snap_dir.empty()) {
+        if (!make_dirs(snap_dir)) {
+            std::fprintf(stderr, "Khong tao duoc thu muc anh: %s\n", snap_dir.c_str());
+            return 1;
+        }
+        std::printf("Chup anh khi len muc >= 2 vao: %s\n", snap_dir.c_str());
+    }
     if (!cfg_paths.empty()) {
         std::string names;
         for (const std::string &p : cfg_paths)
@@ -304,6 +379,9 @@ int main(int argc, char **argv)
     double fps_now = 0;
     VisionStatus vs;
     bool cam_was_ok = true;
+    double last_snap_t = -1e9, snap_until_t = -1e9;
+    const double kSnapMinGap = 3.0;   // giay giua hai anh chup
+    const double kSnapShowS = 2.0;    // ten anh nam trong goi tin bao lau
 
     const bool threaded = cam.threaded();
     const double src_fps = cam.fps();
@@ -324,13 +402,14 @@ int main(int argc, char **argv)
             else
                 std::fprintf(stderr, "MAT HINH tu camera qua %.1f s, dang noi lai...\n", cc.stale_s);
             cam_was_ok = cam_ok;
+            scorer.reset();  // khong mang muc cu qua luc mat hinh
         }
         if (s == CameraSource::TIMEOUT) {
             vs.cam_ok = cam_ok;
             vs.fps = 0;
             vs.tre_ms = -1;
             if (pub.is_open()) {
-                pub.send(vision_message::build(vs, {}));
+                pub.send(vision_message::build(vs, {}, nullptr));
                 vs.seq++;
             }
             continue;
@@ -349,6 +428,8 @@ int main(int argc, char **argv)
         tracker.set_frame_size(frame.bgr.cols, frame.bgr.rows);
         tracker.update(dets, frame.t);
         const std::vector<const Track *> tracks = tracker.active();
+        const std::vector<VehiclePose> poses = zmap.locate(tracks, frame.bgr.cols, frame.bgr.rows);
+        const RiskResult risk = scorer.update(tracks, poses, frame.bgr.cols, frame.bgr.rows, frame.t);
         const double t_post = dt.decode_ms + ms_since(t);
 
         double lat = -1;
@@ -368,21 +449,38 @@ int main(int argc, char **argv)
         if (!tracks.empty())
             frames_with_veh++;
 
+        // Chup anh luc mot ben vua len muc >= 2 (ghi file o luong rieng, khong cham vong chinh)
+        if (!snap_dir.empty() && (risk.new_alarm[0] || risk.new_alarm[1]) && frame.t - last_snap_t >= kSnapMinGap) {
+            cv::Mat shot = frame.bgr.clone();
+            draw_tracks(shot, tracks, fps_now);
+            draw_risk(shot, tracks, risk);
+            if (map_on)
+                zmap.draw(shot, poses);
+            const char *side = risk.new_alarm[0] && risk.new_alarm[1] ? "hai_ben" : risk.new_alarm[0] ? "trai" : "phai";
+            vs.anh_canh_bao = snapshot_name(side);
+            const std::string path = snap_dir + "/" + vs.anh_canh_bao;
+            std::thread([shot, path]() {
+                if (!cv::imwrite(path, shot, {cv::IMWRITE_JPEG_QUALITY, 80}))
+                    std::fprintf(stderr, "Khong ghi duoc anh %s\n", path.c_str());
+            }).detach();
+            last_snap_t = frame.t;
+            snap_until_t = frame.t + kSnapShowS;
+        }
+        if (frame.t > snap_until_t)
+            vs.anh_canh_bao.clear();
+
         if (pub.is_open()) {
             vs.cam_ok = cam_ok;
             vs.fps = fps_now;
             vs.tre_ms = lat;
             vs.anh_w = frame.bgr.cols;
             vs.anh_h = frame.bgr.rows;
-            pub.send(vision_message::build(vs, tracks));
+            pub.send(vision_message::build(vs, tracks, &risk));
             vs.seq++;
         }
 
-        std::vector<VehiclePose> poses;
-        if (map_on)
-            poses = zmap.locate(tracks, frame.bgr.cols, frame.bgr.rows);
-
         if (verbose) {
+            // Dau dong giu nguyen nhu truoc (so sanh truoc/sau bang track_stats.py, diff); muc canh bao o sau "||"
             std::printf("khung %d (%.2f s): %zu xe", frames, frame.t, tracks.size());
             for (const Track *tr : tracks) {
                 std::printf(" | #%d %s %.0f%% [%.0f,%.0f,%.0f,%.0f]", tr->id, kVehicleNames[tr->cls],
@@ -390,20 +488,31 @@ int main(int argc, char **argv)
                             tr->box.y + tr->box.height);
                 if (tr->tau_valid)
                     std::printf(" tau=%.2f", tr->tau);
-                for (const VehiclePose &v : poses)
-                    if (v.id == tr->id) {  // thu luong: met chua hieu chuan
-                        std::printf(" Z=%.1f X=%.1f", v.z_rear, v.x_center);
-                        for (int z = 0; z < ZONE_COUNT; z++)
-                            if (v.in_zone[z])
-                                std::printf(" trong:%s", BlindZoneMap::zone_name(z));
-                    }
+                if (map_on)
+                    for (const VehiclePose &v : poses)
+                        if (v.id == tr->id) {  // thu luong: met chua hieu chuan
+                            std::printf(" Z=%.1f X=%.1f", v.z_rear, v.x_center);
+                            for (int z = 0; z < ZONE_COUNT; z++)
+                                if (v.in_zone[z])
+                                    std::printf(" trong:%s", BlindZoneMap::zone_name(z));
+                        }
             }
+            std::printf(" || muc trai %d%s phai %d%s", risk.level[0], risk.holding[0] ? " giu" : "", risk.level[1],
+                        risk.holding[1] ? " giu" : "");
+            for (const VehicleRisk &v : risk.vehicles)
+                if (!v.zone.empty())
+                    std::printf(" | #%d %s %s %.1fs m%d", v.id, v.zone.c_str(),
+                                RiskScorer::side_name(v.side) ? RiskScorer::side_name(v.side) : "-",
+                                v.dwell_s >= 0 ? v.dwell_s : 0.0, v.level);
+            if (!vs.anh_canh_bao.empty() && frame.t - last_snap_t < 1e-9)
+                std::printf(" | anh %s", vs.anh_canh_bao.c_str());
             std::printf("\n");
         }
 
         t = Clock::now();
         if (http_port > 0 || !out_path.empty()) {
             draw_tracks(frame.bgr, tracks, fps_now);
+            draw_risk(frame.bgr, tracks, risk);
             if (map_on)
                 zmap.draw(frame.bgr, poses);
         }

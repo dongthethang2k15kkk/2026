@@ -11,6 +11,8 @@ CONG_VISION=5601   # phai khop "cong" trong hop_dong.py
 [ -x build/yolo26_video ] || { echo "Chua bien dich: chay 'make' trong $(pwd)" >&2; exit 1; }
 
 # stdbuf -oL: in log tung dong ngay (journalctl thay lien), khong doi day bo dem
+ANH=../data/anh    # anh chup luc len muc >= 2 (app hien len the "khoanh khac nguy hiem"); data/ khong len git
+
 exec stdbuf -oL ./build/yolo26_video -nb "$MODEL" \
     -c ../config/params.ini -c ../config/camera.ini \
-    -pub "$CONG_VISION" "$@"
+    -pub "$CONG_VISION" -anh "$ANH" "$@"
