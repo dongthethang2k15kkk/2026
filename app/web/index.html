@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1c1c1c">
+<meta name="theme-color" content="#FAFAFA">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Học từ đường · BK AUTO</title>
 <link rel="manifest" href="/web/manifest.json">
@@ -12,107 +12,94 @@
 <link rel="stylesheet" href="/web/app.css">
 </head>
 <body>
-<!-- ======================= SIDEBAR (kieu web lab BK AUTO) ======================= -->
+<!-- Thiet ke: App/docs/thiet-ke-giao-dien.md (theo web lab BK AUTO) -->
+<div class="blob blob-a"></div><div class="blob blob-b"></div>
+
+<!-- Sidebar (may tinh) / ngan keo toi (dien thoai) -->
 <aside class="sidebar" id="sidebar">
-  <div class="sb-logo"><img src="/web/logo.png" alt="BK AUTO"><span class="sb-tag">ATGT</span></div>
-  <div class="sb-sec">Trên xe</div>
-  <a class="sb-item active" data-tab="tab-radar">
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/></svg>Radar điểm mù</a>
-  <a class="sb-item" data-tab="tab-tinh-trang">
-    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M7 11l2-3 3 4 2-2 3 3"/></svg>Tình trạng module<span class="loi-dot hidden"></span></a>
-  <div class="sb-sec">Học từ đường</div>
-  <a class="sb-item" data-tab="tab-chuyen">
-    <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Chuyến đi</a>
-  <a class="sb-item" data-tab="tab-hoc">
-    <svg viewBox="0 0 24 24"><path d="M3 8l9-4 9 4-9 4z"/><path d="M7 10v5c0 1.5 2.5 3 5 3s5-1.5 5-3v-5"/></svg>Ôn tập</a>
-  <div class="sb-grow"></div>
-  <div class="sb-foot">
+  <div class="sb-logo"><img src="/web/logo.png" alt="BK AUTO"></div>
+  <div class="sb-user">
     <div class="avatar">X</div>
-    <div class="sb-user"><div class="n">Xe ATGT-01</div><div id="sb-chuyen" class="e">Chưa kết nối</div><div id="sb-ket-noi" class="r off">Mất kết nối</div></div>
+    <div><div class="n">Xe ATGT-01</div><div id="sb-chuyen" class="e">–</div><div id="sb-ket-noi" class="r off">Mất kết nối</div></div>
   </div>
+  <div class="sb-sec">Trên xe</div>
+  <a class="sb-item active" data-tab="tab-radar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/></svg>Radar</a>
+  <a class="sb-item" data-tab="tab-tinh-trang"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Thiết bị<span class="loi-dot hidden"></span></a>
+  <div class="sb-sec">Học từ đường</div>
+  <a class="sb-item" data-tab="tab-chuyen"><svg viewBox="0 0 24 24"><path d="M5 19c3-1 3-6 7-7s4-6 7-7"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/></svg>Chuyến đi</a>
+  <a class="sb-item" data-tab="tab-hoc"><svg viewBox="0 0 24 24"><path d="M3 8l9-4 9 4-9 4z"/><path d="M7 10v5c0 1.5 2.5 3 5 3s5-1.5 5-3v-5"/></svg>Ôn tập</a>
 </aside>
 <div class="scrim" id="scrim"></div>
 
-<!-- ======================= NOI DUNG ======================= -->
-<div class="shell">
-  <header class="topbar">
-    <button class="menu" id="mo-menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-    <div class="tb-title" id="tieu-de">Radar điểm mù</div>
-    <span id="badge-phat-lai" class="badge warn hidden">PHÁT LẠI</span>
-    <span id="badge-gps-gia" class="badge warn hidden">GPS giả lập</span>
-    <span id="ket-noi" class="dot off" title="Kết nối tới xe"></span>
-  </header>
+<header class="topbar" id="topbar">
+  <div class="tb-title" id="tieu-de">Radar</div>
+  <span id="badge-phat-lai" class="badge hidden">Phát lại</span>
+  <span id="badge-gps-gia" class="badge hidden">GPS giả lập</span>
+  <button class="avatar tb-avatar" id="mo-menu" aria-label="Tài khoản">X<span id="ket-noi" class="dot off"></span></button>
+</header>
 
-  <main>
-    <!-- RADAR -->
-    <section id="tab-radar" class="tab active">
-      <div class="page-head"><h1>Radar điểm mù</h1><p>Xe lớn quanh bạn và mức cảnh báo mỗi bên, theo thời gian thực.</p></div>
-      <div id="thong-bao" class="banner lverr">Đang kết nối tới xe…</div>
-      <div class="radar-wrap">
-        <div id="ben-trai" class="side lverr"><div class="side-num">?</div><div class="side-txt">Trái</div></div>
-        <div class="radar-center">
-          <canvas id="radar"></canvas>
-          <div id="radar-loi" class="radar-loi hidden"></div>
-        </div>
-        <div id="ben-phai" class="side lverr"><div class="side-num">?</div><div class="side-txt">Phải</div></div>
+<main id="main">
+  <!-- RADAR -->
+  <section id="tab-radar" class="tab active">
+    <div id="thong-bao" class="banner lverr">Đang kết nối tới xe…</div>
+    <div class="radar-wrap">
+      <div id="ben-trai" class="side lverr"><div class="side-num">?</div><div class="side-txt">Trái</div></div>
+      <div class="radar-center">
+        <canvas id="radar"></canvas>
+        <div id="radar-loi" class="radar-loi hidden"></div>
       </div>
-      <div class="chips">
-        <div class="chip"><span class="k">Tốc độ</span><span id="c-toc-do" class="v">–</span></div>
-        <div class="chip"><span class="k">Mũ</span><span id="c-mu" class="v">–</span></div>
-        <div class="chip"><span class="k">Camera</span><span id="c-cam" class="v">–</span></div>
-        <div class="chip"><span class="k">Đèn / còi</span><span id="c-output" class="v">–</span></div>
-      </div>
-      <div id="su-kien-imu" class="imu-flash hidden"></div>
-    </section>
+      <div id="ben-phai" class="side lverr"><div class="side-num">?</div><div class="side-txt">Phải</div></div>
+    </div>
+    <div class="chips">
+      <div class="chip"><span class="k">Tốc độ</span><span id="c-toc-do" class="v">–</span></div>
+      <div class="chip"><span class="k">Mũ</span><span id="c-mu" class="v">–</span></div>
+      <div class="chip"><span class="k">Camera</span><span id="c-cam" class="v">–</span></div>
+      <div class="chip"><span class="k">Đèn, còi</span><span id="c-output" class="v">–</span></div>
+    </div>
+    <div id="su-kien-imu" class="imu-flash hidden"></div>
+  </section>
 
-    <!-- CHUYEN DI -->
-    <section id="tab-chuyen" class="tab">
-      <div class="page-head"><h1>Chuyến đi</h1><p>Mỗi lần bật xe là một chuyến: đường đi, những lần kè xe lớn kèm ảnh thật và bài học.</p></div>
-      <div id="ds-chuyen" class="list"></div>
-      <div id="ct-chuyen" class="hidden">
-        <button class="btn-outline back" id="ve-ds"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>Tất cả chuyến đi</button>
-        <div id="ct-tom-tat"></div>
-        <div class="card"><div class="card-h">Đường đi</div><div id="ban-do" class="map"></div><div id="ban-do-trong" class="empty hidden">Chuyến này không có GPS (luồng gps mất hoặc chưa có fix).</div></div>
-        <h2 class="sec">Những lần kè xe lớn</h2>
-        <div id="ct-su-kien" class="list"></div>
-        <h2 class="sec">Module lỗi trong chuyến</h2>
-        <div id="ct-luong" class="list small"></div>
-      </div>
-    </section>
+  <!-- CHUYEN DI -->
+  <section id="tab-chuyen" class="tab">
+    <div class="page-head"><h1>Chuyến đi</h1><p>Đường đi và những lần đi sát xe lớn.</p></div>
+    <div id="ds-chuyen" class="list"></div>
+    <div id="ct-chuyen" class="hidden">
+      <button class="btn-outline back" id="ve-ds"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>Tất cả</button>
+      <div id="ct-tom-tat"></div>
+      <div class="sec-label">Đường đi</div>
+      <div class="card map-card"><div id="ban-do" class="map"></div><div id="ban-do-trong" class="empty hidden">Chuyến này không có GPS.</div></div>
+      <div class="sec-label">Đi sát xe lớn</div>
+      <div id="ct-su-kien" class="list"></div>
+      <div class="sec-label">Sự cố thiết bị</div>
+      <div id="ct-luong" class="card rows"></div>
+    </div>
+  </section>
 
-    <!-- ON TAP -->
-    <section id="tab-hoc" class="tab">
-      <div class="page-head"><h1>Ôn tập</h1><p>Câu hỏi từ ảnh thật trong chuyến đi của bạn, xen câu hỏi chung về điểm mù.</p></div>
-      <div class="stats3">
-        <div class="stat"><div class="k">Điểm</div><div id="hoc-diem" class="v">0</div></div>
-        <div class="stat"><div class="k">Chuỗi đúng</div><div id="hoc-chuoi" class="v">0</div></div>
-        <div class="stat"><div class="k">Từ chuyến đi</div><div id="hoc-nguon" class="v">0</div></div>
-      </div>
-      <div id="hoc-the" class="card quiz"></div>
-    </section>
+  <!-- ON TAP -->
+  <section id="tab-hoc" class="tab">
+    <div class="page-head"><h1>Ôn tập</h1><p>Câu hỏi từ ảnh chuyến đi của bạn.</p></div>
+    <div class="stats3">
+      <div class="stat"><div class="k">Điểm</div><div id="hoc-diem" class="num">0</div></div>
+      <div class="stat"><div class="k">Chuỗi đúng</div><div id="hoc-chuoi" class="num flame">0</div></div>
+      <div class="stat"><div class="k">Ảnh của bạn</div><div id="hoc-nguon" class="num">0</div></div>
+    </div>
+    <div id="hoc-the" class="card quiz"></div>
+  </section>
 
-    <!-- TINH TRANG -->
-    <section id="tab-tinh-trang" class="tab">
-      <div class="page-head"><h1>Tình trạng module</h1><p>Mỗi luồng được kiểm theo <code>hop_dong.py</code> của chính module gửi.</p></div>
-      <div id="tt-ket-luan" class="verdict"></div>
-      <div class="card"><div class="card-h">Các luồng trên bus<span class="card-r" id="tt-dem"></span></div>
-        <div class="legend">
-          <span><i class="led tot"></i>Tốt</span><span><i class="led ok_false"></i>Báo lỗi cảm biến / chậm</span><span><i class="led mat"></i>Mất / sai hợp đồng</span>
-        </div>
-        <div id="tt-luong" class="rows"></div>
-      </div>
-      <p class="note">App chỉ hiện đúng những gì các module gửi lên. Luồng nào đỏ thì phần app dùng luồng đó sẽ trống,
-        và lỗi nằm ở module ghi bên cạnh.</p>
-    </section>
-  </main>
-</div>
+  <!-- THIET BI (kieu danh ba Messenger) -->
+  <section id="tab-tinh-trang" class="tab">
+    <div class="page-head"><h1>Thiết bị</h1><p id="tt-tom-tat">–</p></div>
+    <div class="legend" id="tt-chu-thich"></div>
+    <div class="card rows contacts" id="tt-luong"></div>
+  </section>
+</main>
 
-<!-- Thanh duoi: chi hien tren dien thoai -->
-<nav class="bottom">
-  <a data-tab="tab-radar" class="active"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/></svg>Radar</a>
-  <a data-tab="tab-chuyen"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Chuyến đi</a>
-  <a data-tab="tab-hoc"><svg viewBox="0 0 24 24"><path d="M3 8l9-4 9 4-9 4z"/><path d="M7 10v5c0 1.5 2.5 3 5 3s5-1.5 5-3v-5"/></svg>Ôn tập</a>
-  <a data-tab="tab-tinh-trang"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M7 11l2-3 3 4 2-2 3 3"/></svg>Tình trạng<span class="loi-dot hidden"></span></a>
+<!-- Thanh dieu huong duoi: vien thuoc kinh (dien thoai) -->
+<nav class="bottom" id="bottom">
+  <a data-tab="tab-radar" class="active"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/></svg><span>Radar</span></a>
+  <a data-tab="tab-chuyen"><svg viewBox="0 0 24 24"><path d="M5 19c3-1 3-6 7-7s4-6 7-7"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/></svg><span>Chuyến đi</span></a>
+  <a data-tab="tab-hoc"><svg viewBox="0 0 24 24"><path d="M3 8l9-4 9 4-9 4z"/><path d="M7 10v5c0 1.5 2.5 3 5 3s5-1.5 5-3v-5"/></svg><span>Ôn tập</span></a>
+  <a data-tab="tab-tinh-trang"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>Thiết bị</span><i class="loi-dot hidden"></i></a>
 </nav>
 
 <div id="anh-to" class="lightbox hidden"><img alt=""></div>

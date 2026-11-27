@@ -16,17 +16,17 @@ const Hoc = (() => {
 
   function tuSuKien(e, chuyen) {
     const xe = ND.tenXe(e.lop), out = [];
-    const nguon = `Ảnh thật từ chuyến ${chuyen}, lúc ${new Date(e.bat_dau * 1000).toLocaleTimeString("vi-VN")}`;
+    const nguon = `Chuyến ${chuyen} · ${new Date(e.bat_dau * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}`;
     const vt = viTriDung(e);
-    if (vt >= 0) out.push({ anh: e.anh, nguon, q: `Trong ảnh này, bạn đang ở đâu so với ${xe}?`, opts: VI_TRI, dung: vt,
+    if (vt >= 0) out.push({ anh: e.anh, nguon, q: `Bạn đang ở đâu so với ${xe}?`, opts: VI_TRI, dung: vt,
       giai: ND.moTa(e) });
-    out.push({ anh: e.anh, nguon, q: `Lúc đó tài xế ${xe} có nhìn thấy bạn không?`,
-      opts: ["Thấy rõ qua gương", "Rất có thể KHÔNG thấy", "Chỉ thấy nếu bạn bấm còi"], dung: 1,
-      giai: "Bạn đang ở vùng mù: " + ND.moTa(e) });
+    out.push({ anh: e.anh, nguon, q: `Tài xế ${xe} có thấy bạn không?`,
+      opts: ["Thấy rõ qua gương", "Gần như không thấy", "Thấy nếu bạn bấm còi"], dung: 1,
+      giai: ND.moTa(e) });
     const dung = ND.baiHoc(e);
-    const sai = ["Tăng tốc chen lên trước đầu xe lớn", "Giữ nguyên tốc độ, chạy kè cho tới khi xe lớn đi qua"];
+    const sai = ["Tăng tốc chen lên trước", "Cứ chạy kè tới khi xe đi qua"];
     const opts = [dung, ...sai].map((t, k) => ({ t, k })).sort(() => Math.random() - 0.5);
-    out.push({ anh: e.anh, nguon, q: "Lần sau gặp tình huống này, bạn nên làm gì?", opts: opts.map(o => o.t),
+    out.push({ anh: e.anh, nguon, q: "Gặp lại cảnh này, bạn làm gì?", opts: opts.map(o => o.t),
       dung: opts.findIndex(o => o.k === 0), giai: dung });
     return out;
   }
