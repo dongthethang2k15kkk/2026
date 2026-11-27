@@ -40,8 +40,8 @@ def dung_mat_khau(mat_khau, luu):
 
 
 def kiem_ten(ten):
-    if not re.fullmatch(r"[a-z0-9_.]{3,32}", ten or ""):
-        raise ValueError("Tên đăng nhập 3–32 ký tự: chữ thường không dấu, số, dấu _ hoặc .")
+    if not re.fullmatch(r"[a-z0-9_.]{2,32}", ten or ""):
+        raise ValueError("Tên đăng nhập 2–32 ký tự: chữ thường không dấu, số, dấu _ hoặc .")
 
 
 def kiem_mat_khau(mk):
