@@ -1,0 +1,19 @@
+# systemd: tu chay imu khi Pi khoi dong, tu chay lai neu chet.
+# Cai (mot lan):
+#   sudo cp imu.service /etc/systemd/system/atgt-imu.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now atgt-imu
+# Xem log:    journalctl -u atgt-imu -f
+# Dung han:   sudo systemctl disable --now atgt-imu
+[Unit]
+Description=ATGT imu: MPU-6050 -> luong imu (5604)
+After=local-fs.target
+
+[Service]
+User=orangepi
+WorkingDirectory=/home/orangepi/ATGT2026/MAIN
+ExecStart=/home/orangepi/ATGT2026/MAIN/imu/chay_xe.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+# systemd: tu chay gps khi Pi khoi dong, tu chay lai neu chet.
+# Cai (mot lan):
+#   sudo cp gps.service /etc/systemd/system/atgt-gps.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now atgt-gps
+# Xem log:    journalctl -u atgt-gps -f
+# Dung han:   sudo systemctl disable --now atgt-gps
+[Unit]
+Description=ATGT gps: GPS NEO-6M -> luong gps (5602)
+After=local-fs.target
+
+[Service]
+User=orangepi
+WorkingDirectory=/home/orangepi/ATGT2026/MAIN
+ExecStart=/home/orangepi/ATGT2026/MAIN/gps/chay_xe.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
