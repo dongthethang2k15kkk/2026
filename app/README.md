@@ -10,7 +10,7 @@ Người phụ trách: Thăng
 | Radar | Xe máy nhìn từ trên xuống, xe lớn và vùng mù P/T/S, mức trái/phải, xe sát hông, xe đã khuất mà còn giữ cảnh báo, τ; tốc độ, mũ, camera, đèn/còi | `vision`, `gps`, `helmet`, `output`, `imu` |
 | Chuyến đi | Mỗi lần bật xe là một chuyến: đường đi trên bản đồ, mỗi lần kè xe lớn có ảnh thật + mô tả + bài học, điểm an toàn (thử nghiệm), module nào lỗi lúc nào | nhật ký (bên dưới) |
 | Học | Câu hỏi từ ảnh thật của chuyến đi ("bạn đang ở đâu so với xe tải?", "tài xế có thấy bạn không?", "nên làm gì?") xen câu hỏi chung; điểm, chuỗi đúng lưu trên điện thoại | nhật ký |
-| Thiết bị | Danh bạ thiết bị kiểu Messenger: đang chạy / báo lỗi / mất, chạm vào xem lý do, người phụ trách | mọi luồng |
+| Thiết bị | Danh bạ thiết bị kiểu Messenger: đang chạy / báo lỗi / mất, chạm vào xem lý do, lỗi ở phần cảm biến hay phần gửi gói | mọi luồng |
 
 **App không đoán và không vá dữ liệu.** Mỗi gói được kiểm bằng `common.hop_dong.kiem` theo hợp đồng của chính module gửi. App trống hay sai ở phần nào thì trang Tình trạng chỉ ra luồng nào hỏng, do module nào và vì sao. Nhật ký cũng ghi lại lúc nào luồng nào hỏng trong chuyến.
 

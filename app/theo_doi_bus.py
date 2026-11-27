@@ -8,8 +8,6 @@ Suc khoe dung de app chi ra loi nam o module nao (app chi doc goi tin, khong doa
   - "mat"        qua het_han_s khong co goi (module chet / chua chay)
 """
 import logging
-import os
-import re
 import threading
 import time
 from collections import deque
@@ -20,22 +18,6 @@ from common.bus import Subscriber
 log = logging.getLogger("atgt.app")
 
 CUA_SO_TAN_SO_S = 3.0
-
-
-def nguoi_phu_trach(src):
-    """Doc dong 'Nguoi phu trach:' trong README cua module (chi de hien len app)."""
-    thu_muc = src.split("_")[0]
-    duong = os.path.join(hop_dong.MAIN, thu_muc, "README.md")
-    try:
-        with open(duong, encoding="utf-8") as f:
-            for dong in f:
-                m = re.match(r"\s*Người phụ trách:\s*(.+)", dong)
-                if m:
-                    ten = m.group(1).strip()
-                    return None if ten.startswith("(") else ten
-    except OSError:
-        pass
-    return None
 
 
 class Luong:
@@ -49,7 +31,7 @@ class Luong:
         self.so_goi = 0
         self.so_sai = 0
         self.seq_hist = deque()  # (t nhan, seq) trong cua so, de tinh tan so ke ca goi bi bo do recv lay goi moi nhat
-        self.phu_trach = nguoi_phu_trach(src)
+        self.thu_muc = src.split("_")[0]  # module gui luong nay (quytac.md muc 2a)
 
     def nhan(self, now):
         m = self.sub.recv(timeout=0)
@@ -94,9 +76,11 @@ class Luong:
             tt, ly_do = "cham", f"gui {ts:.1f} goi/s, hop dong can >= {self.hd['tan_so_hz']}"
         else:
             tt, ly_do = "tot", ""
-        return {"luong": self.src, "trang_thai": tt, "ly_do": ly_do, "tan_so": round(ts, 1),
-                "can_tan_so": self.hd["tan_so_hz"], "cong": self.hd["cong"], "so_goi": self.so_goi,
-                "so_sai": self.so_sai, "phu_trach": self.phu_trach,
+        # Loi nam o phan nao cua module (quytac.md muc 5a): ok = false -> cam bien; mat / sai / cham -> code gui goi
+        phan = None if tt == "tot" else "cam_bien" if tt == "ok_false" else "gui_goi"
+        return {"luong": self.src, "module": self.thu_muc, "trang_thai": tt, "phan_loi": phan, "ly_do": ly_do,
+                "tan_so": round(ts, 1), "can_tan_so": self.hd["tan_so_hz"], "cong": self.hd["cong"],
+                "so_goi": self.so_goi, "so_sai": self.so_sai,
                 "tuoi_s": None if self.t_nhan is None else round(now - self.t_nhan, 2)}
 
 

@@ -247,12 +247,17 @@ const ThietBi = (() => {
   let sk = null, poll = null;
   const moRong = new Set();
 
+  function loiChinh(s) {
+    if (s.trang_thai === "mat") return s.tuoi_s == null ? "Chưa thấy từ lúc bật" : `Mất tín hiệu · ${truoc(s.tuoi_s)}`;
+    if (s.trang_thai === "ok_false") return LOI_CAM_BIEN[s.luong] || "Báo lỗi cảm biến";
+    if (s.trang_thai === "sai_hop_dong") return "Gửi sai dữ liệu";
+    return `Gửi chậm · ${s.tan_so.toFixed(1)}/${s.can_tan_so} lần/giây`;
+  }
+  // Dong phu: loi + phan nao cua module phai sua (quytac.md muc 5a)
+  const PHAN = { cam_bien: "phần cảm biến", gui_goi: "phần gửi gói" };
   function dongPhu(s) {
     if (s.trang_thai === "tot") return [`Đang hoạt động · ${Math.round(s.tan_so)} lần/giây`, ""];
-    if (s.trang_thai === "mat") return [s.tuoi_s == null ? "Chưa thấy từ lúc bật" : `Mất tín hiệu · ${truoc(s.tuoi_s)}`, "bad"];
-    if (s.trang_thai === "ok_false") return [LOI_CAM_BIEN[s.luong] || "Báo lỗi cảm biến", "bad"];
-    if (s.trang_thai === "sai_hop_dong") return ["Gửi sai dữ liệu", "bad"];
-    return [`Gửi chậm · ${s.tan_so.toFixed(1)}/${s.can_tan_so} lần/giây`, "bad"];
+    return [`${loiChinh(s)} · ${PHAN[s.phan_loi]}`, "bad"];
   }
   const suCo = (r) => ({ mat: "mất tín hiệu", sai_hop_dong: "gửi sai dữ liệu", cham: "gửi chậm" }[r.trang_thai] ||
     (LOI_CAM_BIEN[r.luong] || "báo lỗi cảm biến").toLowerCase());
@@ -280,7 +285,8 @@ const ThietBi = (() => {
           <div class="avatar"><svg viewBox="0 0 24 24">${ICON[s.luong] || ""}</svg><span class="dot ${mauDot(s.trang_thai)}"></span></div>
           <div class="who"><div class="n">${esc(ten(s.luong))}</div><div class="s ${cls}">${esc(phu)}</div></div>
           <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>` + (mo ? `<div class="more">
-          ${ANH_HUONG[s.luong] ? `<div>Dùng cho ${ANH_HUONG[s.luong]}</div>` : ""}${s.phu_trach ? `<div>Phụ trách: ${esc(s.phu_trach)}</div>` : ""}
+          ${ANH_HUONG[s.luong] ? `<div>Dùng cho ${ANH_HUONG[s.luong]}</div>` : ""}
+          ${s.phan_loi ? `<div>Sửa ở module <b>${s.module}</b>, ${s.phan_loi === "cam_bien" ? "phần cảm biến (dây nối, đọc cảm biến)" : "phần gửi gói (chương trình chưa chạy, đã dừng hoặc gửi sai)"}</div>` : ""}
           <div class="mono">${s.luong} · cổng ${s.cong} · ${s.tan_so.toFixed(1)}/${s.can_tan_so} gói/s${s.so_sai ? ` · ${s.so_sai} gói sai` : ""}</div>
           ${s.ly_do ? `<div class="mono">${esc(s.ly_do)}</div>` : ""}</div>` : "");
     }).join("");
@@ -382,7 +388,7 @@ const Chuyen = (() => {
     ganAnh($("ct-su-kien"));
     const su = ct.luong.filter((r) => r.trang_thai !== "tot");
     $("ct-luong").innerHTML = su.length ? su.map((r) =>
-      `<div class="su-co"><span class="t">${fmtGio(r.tg)}</span><span>${esc(ThietBi.ten(r.luong))}: ${esc(ThietBi.suCo(r))}</span></div>`).join("")
+      `<div class="su-co"><span class="t">${fmtGio(r.tg)}</span><span>${esc(ThietBi.ten(r.luong))}: ${esc(ThietBi.suCo(r))}${r.phan ? ` · ${r.phan === "cam_bien" ? "phần cảm biến" : "phần gửi gói"}` : ""}</span></div>`).join("")
       : '<div class="empty">Không có sự cố.</div>';
   }
   return { danhSach };

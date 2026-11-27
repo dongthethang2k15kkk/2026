@@ -1,7 +1,6 @@
 # imu — phanh gấp, bứt tốc, đánh võng, ngã xe (MPU-6050)
 
 Đọc MPU-6050 (6 trục, I2C), phát hiện các hành vi nguy hiểm trong bản mô tả sản phẩm: phanh gấp, bứt tốc, lạng lách/đánh võng, ngã xe. Module nào cần thì nghe (cảnh báo, nhật ký hành trình...).
-Người phụ trách: Thăng (nối bus); đọc MPU-6050 (DIEN-01): nhóm
 
 > Code đọc cảm biến: `mpu6050.py` (DIEN-01, chuyển từ `app/tools/`). Gửi gói: `imu.py`.
 

@@ -205,8 +205,8 @@ class NhatKy:
                     continue
                 if self.luong_truoc.get(s["luong"]) != s["trang_thai"]:
                     self.luong_truoc[s["luong"]] = s["trang_thai"]
-                    self.db.x("INSERT INTO su_co(chuyen_id, tg, luong, trang_thai, ly_do) VALUES (?,?,?,?,?)",
-                              (self.chuyen, bay_gio(), s["luong"], s["trang_thai"], s["ly_do"]))
+                    self.db.x("INSERT INTO su_co(chuyen_id, tg, luong, trang_thai, ly_do, phan) VALUES (?,?,?,?,?,?)",
+                              (self.chuyen, bay_gio(), s["luong"], s["trang_thai"], s["ly_do"], s.get("phan_loi")))
 
     def vi_tri_truc_tiep(self):
         """Vi tri xe neu dang co chuyen va GPS moi (<= 10 s). Khong co chuyen thi khong co vi tri (muc 8)."""
@@ -263,7 +263,7 @@ class NhatKy:
             "tom_tat": self.tom_tat(c),
             "duong_di": [[r["lat"], r["lng"]] for r in self.db.q("SELECT lat, lng FROM diem_gps WHERE chuyen_id=? ORDER BY tg", (cid,))],
             "su_kien": sk,
-            "luong": self.db.q("SELECT tg, luong, trang_thai, ly_do FROM su_co WHERE chuyen_id=? ORDER BY tg", (cid,)) if xem_su_co else [],
+            "luong": self.db.q("SELECT tg, luong, trang_thai, ly_do, phan FROM su_co WHERE chuyen_id=? ORDER BY tg", (cid,)) if xem_su_co else [],
         }
 
     def su_kien_gan_day(self, gioi_han=100):
@@ -310,6 +310,7 @@ class NhatKy:
                                        r.get("su_kien"), None if r.get("cai_quai") is None else int(bool(r["cai_quai"])),
                                        r.get("lat"), r.get("lng"), r.get("kmh")))
                     elif l == "luong":
-                        db._c.execute("INSERT INTO su_co VALUES (?,?,?,?,?)", (cid, r["tg"], r["luong"], r["trang_thai"], r.get("ly_do")))
+                        db._c.execute("INSERT INTO su_co(chuyen_id, tg, luong, trang_thai, ly_do) VALUES (?,?,?,?,?)",
+                                      (cid, r["tg"], r["luong"], r["trang_thai"], r.get("ly_do")))
             n += 1
         return n

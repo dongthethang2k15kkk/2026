@@ -1,7 +1,6 @@
 # output — quyết định cảnh báo, điều khiển LED, còi, OLED
 
 Nghe các luồng cảm biến, quyết định cảnh báo gì, rồi bật LED, còi và hiện lên OLED cho người lái.
-Người phụ trách: Thăng
 
 > Code: `output.py`. **Đã làm:** LED trái/phải theo mức điểm mù, còi mức 2–3, còi nhắc cài quai, báo lỗi khi mất vision, luồng `output`. **Chưa làm:** OLED, quá tốc độ, cảnh báo IMU ra đèn/còi.
 

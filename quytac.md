@@ -171,6 +171,17 @@ Ba yêu cầu bắt buộc về nhịp gửi:
 - Log của module thì dùng `logging` (ghi file), không dùng `print`.
 - Lúc đang viết code thì chạy với `ATGT_STRICT=1`: gói sai sẽ báo lỗi ngay tại dòng gửi.
 
+## 5a. Lỗi ở module nào, phần nào
+
+Trang Thiết bị của app ghi lỗi ở module nào và ở phần nào của module đó. Ai lo module đó thì sửa.
+
+| Trạng thái app thấy | Nghĩa | Sửa ở |
+|---|---|---|
+| `ok: false` | Module chạy, gửi đều, nhưng báo cảm biến không đọc được (chưa cắm, hỏng, chưa có fix) | Phần cảm biến: dây nối, đọc cảm biến |
+| Mất luồng | Quá `het_han_s` không có gói: chương trình chết hoặc chưa chạy | Phần gửi gói |
+| Sai hợp đồng, gửi chậm | Gói không khớp `hop_dong.py`, hoặc ít hơn `tan_so_hz` | Phần gửi gói |
+
+Một module mất thì các module khác vẫn chạy bình thường: không ai import code của ai, bên nhận coi mất luồng là "không biết" chứ không chết theo.
 ## 6. Mẫu README của module
 
 ```markdown

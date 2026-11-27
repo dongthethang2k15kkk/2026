@@ -2,7 +2,6 @@
 
 ESP32-C3 trên mũ đọc công tắc quai, phát gói **quảng bá BLE** rồi ngủ sâu (`firmware/`). Trên Pi, `helmet_receiver.py` quét BLE và gửi trạng thái mũ lên bus.
 Sản phẩm dùng trạng thái này để kiểm tra mũ và quai trước khi khởi hành, và để bật còi khi chưa cài quai.
-Người phụ trách: Minh (firmware mũ), Thăng (nối bus phía Pi)
 
 ## Phần cứng
 

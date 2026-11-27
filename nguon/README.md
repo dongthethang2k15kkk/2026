@@ -1,7 +1,6 @@
 # nguon — báo chìa khoá, giữ nguồn, tắt Pi an toàn
 
 Biết khi nào bật/rút chìa khoá xe. Giữ nguồn cho Orange Pi sau khi rút chìa để các module kịp lưu dữ liệu, sau đó tắt Pi an toàn rồi mới nhả nguồn.
-Người phụ trách: (điền)
 
 > **Hợp đồng ở đây là BẢN NHÁP.** Chủ module chốt rồi xoá dòng này. Số chân GPIO đọc từ sơ đồ đấu nối (ảnh độ phân giải thấp), **phải xác nhận lại**.
 

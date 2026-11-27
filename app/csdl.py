@@ -94,7 +94,8 @@ CREATE TABLE IF NOT EXISTS su_kien (
 CREATE INDEX IF NOT EXISTS ix_su_kien ON su_kien(chuyen_id, tg);
 CREATE TABLE IF NOT EXISTS su_co (
   chuyen_id TEXT NOT NULL REFERENCES chuyen(id) ON DELETE CASCADE,
-  tg REAL NOT NULL, luong TEXT NOT NULL, trang_thai TEXT NOT NULL, ly_do TEXT
+  tg REAL NOT NULL, luong TEXT NOT NULL, trang_thai TEXT NOT NULL, ly_do TEXT,
+  phan TEXT      -- loi o phan nao cua module: cam_bien / gui_goi (quytac.md muc 5a)
 );
 CREATE TABLE IF NOT EXISTS thong_ke (
   chuyen_id TEXT PRIMARY KEY REFERENCES chuyen(id) ON DELETE CASCADE,
@@ -124,6 +125,12 @@ class CSDL:
         self._c.execute("PRAGMA foreign_keys=ON")
         with self._lock:
             self._c.executescript(LUOC_DO)
+            # Nang cap CSDL da co tu ban truoc: them cot moi (cot da co thi sqlite bao loi, bo qua)
+            for sql in ("ALTER TABLE su_co ADD COLUMN phan TEXT",):
+                try:
+                    self._c.execute(sql)
+                except sqlite3.OperationalError:
+                    pass
 
     def x(self, sql, args=()):
         """Chay mot cau ghi; tra lastrowid."""

@@ -1,7 +1,6 @@
 # gps — tốc độ và vị trí xe máy
 
 Đọc GPS NEO-6M qua UART, gửi tốc độ và vị trí. Những module có thể cần: vision (chốt trạng thái điểm mù, đặc tả 0.2 mục 6), output (hiện tốc độ lên OLED, cảnh báo quá tốc độ), nhat_ky (hành trình, gắn biển báo với vị trí).
-Người phụ trách: Thăng (nối bus); đọc GPS: nhóm
 
 ## Phần cứng
 
