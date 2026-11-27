@@ -10,7 +10,7 @@ Người phụ trách: Thăng
 | Radar | Xe máy nhìn từ trên xuống, xe lớn và vùng mù P/T/S, mức trái/phải, xe sát hông, xe đã khuất mà còn giữ cảnh báo, τ; tốc độ, mũ, camera, đèn/còi | `vision`, `gps`, `helmet`, `output`, `imu` |
 | Chuyến đi | Mỗi lần bật xe là một chuyến: đường đi trên bản đồ, mỗi lần kè xe lớn có ảnh thật + mô tả + bài học, điểm an toàn (thử nghiệm), module nào lỗi lúc nào | nhật ký (bên dưới) |
 | Học | Câu hỏi từ ảnh thật của chuyến đi ("bạn đang ở đâu so với xe tải?", "tài xế có thấy bạn không?", "nên làm gì?") xen câu hỏi chung; điểm, chuỗi đúng lưu trên điện thoại | nhật ký |
-| Tình trạng | Mỗi luồng: tốt / `ok: false` / sai hợp đồng / chậm / mất, lý do, người phụ trách, phần nào của app bị ảnh hưởng | mọi luồng |
+| Thiết bị | Danh bạ thiết bị kiểu Messenger: đang chạy / báo lỗi / mất, chạm vào xem lý do, người phụ trách | mọi luồng |
 
 **App không đoán và không vá dữ liệu.** Mỗi gói được kiểm bằng `common.hop_dong.kiem` theo hợp đồng của chính module gửi. App trống hay sai ở phần nào thì trang Tình trạng chỉ ra luồng nào hỏng, do module nào và vì sao. Nhật ký cũng ghi lại lúc nào luồng nào hỏng trong chuyến.
 
@@ -36,14 +36,29 @@ python3 -m app.phat_lai danh_sach
 - `--gps-gia`: bỏ GPS trong bản ghi, cho điểm chạy đều 22 km/h dọc một đoạn phố ở TP.HCM (`TUYEN_GIA` trong `phat_lai.py`).
 - Bản ghi `saigon` (70 s, video Sài Gòn từ giây 45): có 1 lần mức 3 (sát đuôi xe tải) kèm ảnh. Bản ghi nằm trong `data/ban_ghi/`, ảnh trong `data/anh/` (không lên git).
 
+## Tài khoản và phân quyền
+
+Database SQLite trên Pi: `data/hoc_tu_duong.db` (không lên git). Bảng ghi ở đầu `csdl.py`. Lần chạy đầu tạo 3 tài khoản demo, mật khẩu ngẫu nhiên trong `data/tai_khoan_demo.txt`.
+
+| Vai trò | Thấy gì |
+|---|---|
+| Học sinh (chủ kit) | Radar, Thiết bị, Chuyến đi, Ôn tập; quản lý liên kết và quyền; thấy ai đang xem dữ liệu gì |
+| Phụ huynh | Chỉ dữ liệu của con đã liên kết, và chỉ phần con cho phép: vị trí khi đang đi, lịch sử chuyến, cảnh báo (kèm ảnh), kết quả ôn tập |
+| Quản trị | Thiết bị, tài khoản (tạo, khoá, đặt mật khẩu), gắn kit. Không xem vị trí, chuyến đi, ảnh của học sinh |
+
+- Liên kết: học sinh tạo mã 6 số (10 phút, dùng một lần) → phụ huynh nhập → học sinh chọn quyền và đồng ý. Học sinh bật/tắt từng quyền hoặc huỷ lúc nào cũng được; phụ huynh huỷ được. Mỗi thay đổi đều có thông báo cho cả hai bên.
+- Phụ huynh có quyền cảnh báo nhận thông báo ngay khi con đi sát xe lớn ở mức 3 hoặc ngã xe (mỗi loại tối đa 2 phút một lần). Mức thấp hơn chỉ nằm trong trang Cảnh báo.
+- Server kiểm quyền ở từng API (`app.py`). Mật khẩu băm scrypt; phiên là cookie HttpOnly, database chỉ giữ bản băm của token; sai mật khẩu 5 lần trong 5 phút thì tạm khoá tên đó; POST phải có header `X-HTD` (chống trang khác giả yêu cầu).
+- Đang chạy HTTP trong mạng nội bộ (Wi-Fi của Pi), chưa có TLS.
+- Quản lý bằng dòng lệnh: `python3 -m app.tai_khoan danh_sach | tao <ten> <vai_tro> "<Ho ten>" | dat_mat_khau <ten>`.
+- Kiểm thử: `python3 -m app.tools.thu_api` (chạy app với database tạm, 36 kịch bản đăng nhập / quyền / liên kết).
+
 ## Nhật ký chuyến đi (`nhat_ky.py`)
 
-Mỗi chuyến một file `data/nhat_ky/<YYYYmmdd_HHMMSS>.jsonl`, mỗi dòng một bản ghi (danh sách loại ở đầu `nhat_ky.py`):
-`vi_tri` mỗi giây, `ke_xe_lon` mỗi lần mức ≥ 2 (bên, loại xe, vùng, nán lại, ảnh, vị trí), `imu`, `mu`, `luong` (trạng thái luồng đổi), `thong_ke`, `phat_lai`.
-Chuyến mở khi app khởi động, hoặc khi luồng `nguon` báo bật chìa lại; đóng khi `nguon` báo `sap_tat` hoặc app dừng.
+Ghi vào database: `chuyen`, `diem_gps` (mỗi giây), `su_kien` (`ke_xe_lon` mỗi lần mức ≥ 2: bên, loại xe, vùng, nán lại, ảnh, vị trí; `imu`; `mu`), `su_co` (trạng thái luồng đổi), `thong_ke`.
+Chuyến mở khi app khởi động, hoặc khi luồng `nguon` báo bật chìa lại; đóng khi `nguon` báo `sap_tat` hoặc app dừng. File JSONL của bản cũ (`data/nhat_ky/`) được nhập vào database ở lần chạy đầu.
 
 Giờ trong nhật ký là giờ hệ thống của Pi. Pi không có mạng thì giờ có thể sai (chưa lấy giờ từ GPS).
-
 ## Đầu ra (hợp đồng, khớp `hop_dong.py`)
 
 - **Luồng `app_phat_lai`, cổng 5607**, chỉ gửi trong lúc phát lại, 2 gói/giây. Không phát lại thì im (app hiểu là "không phát lại", không phải lỗi).
