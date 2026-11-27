@@ -120,10 +120,12 @@ Danh sách đúng nhất luôn là bảng in ra từ lệnh `python3 -m common.b
 | Luồng | Cổng | Gửi ≥ (lần/s) | Hết hạn (s) | Trạng thái |
 |---|---|---|---|---|
 | vision | 5601 | 5 (thường ~20) | 0,5 | Đang chạy |
-| gps | 5602 | 5 | 1,0 | Hợp đồng chốt, chưa gửi |
-| helmet | 5603 | 5 | 1,0 | Hợp đồng **nháp** |
-| imu | 5604 | 20 | 0,5 | Hợp đồng **nháp** |
+| gps | 5602 | 5 | 1,0 | Đang gửi |
+| helmet | 5603 | 5 | 1,0 | Đang gửi |
+| imu | 5604 | 20 | 0,5 | Đang gửi |
 | nguon | 5605 | 5 | 1,0 | Hợp đồng **nháp** |
+| output | 5606 | 5 | 1,0 | Đang gửi |
+| app_phat_lai | 5607 | 2 | 2,0 | Chỉ khi phát lại |
 
 Ai đang nghe luồng nào: xem mục "Đầu vào" trong README của từng module.
 

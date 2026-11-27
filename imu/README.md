@@ -1,9 +1,9 @@
 # imu — phanh gấp, bứt tốc, đánh võng, ngã xe (MPU-6050)
 
 Đọc MPU-6050 (6 trục, I2C), phát hiện các hành vi nguy hiểm trong bản mô tả sản phẩm: phanh gấp, bứt tốc, lạng lách/đánh võng, ngã xe. Module nào cần thì nghe (cảnh báo, nhật ký hành trình...).
-Người phụ trách: (điền)
+Người phụ trách: Thăng (nối bus); đọc MPU-6050 (DIEN-01): nhóm
 
-> **Hợp đồng ở đây là BẢN NHÁP**, dựa trên danh sách tính năng sản phẩm và `app/tools/mpu6050.py` (DIEN-01, đang viết). Chủ module chốt lại tên trường và ngưỡng, rồi xoá dòng này. Muốn thêm trường (ví dụ "chuyển hướng bất thường") thì cứ thêm theo `quytac.md` mục 4a. Khi code xong thì chuyển `mpu6050.py` vào thư mục này.
+> Code đọc cảm biến: `mpu6050.py` (DIEN-01, chuyển từ `app/tools/`). Gửi gói: `imu.py`.
 
 ## Phần cứng
 
@@ -33,7 +33,7 @@ Người phụ trách: (điền)
 
 Khi `ok: false` thì các trường bool gửi `false`. Bên nhận phải xét `ok` trước.
 
-Một chỗ phải chốt: các trường bool chỉ đúng trong một khoảnh khắc. Gửi 20 lần/giây thì không mất, nhưng nếu bên nhận cần thấy lâu hơn thì phải **giữ `true` thêm một khoảng** (bao lâu?) rồi ghi vào đây.
+Các trường bool được **giữ `true` thêm 1 s** sau lần cuối điều kiện đúng (tham số `--giu-s`), nên bên nhận nghe 20 gói/s không lỡ sự kiện. Bên nhận muốn đếm sự kiện thì đếm cạnh lên (`false` → `true`).
 
 ## Đầu vào
 
@@ -41,12 +41,14 @@ Không có.
 
 ## Chạy
 
-- Hiện tại: `sudo ~/mpu-venv/bin/python -u app/tools/mpu6050.py --bus 0 --address 0x68` (in CSV ra màn hình). Khi chuyển vào `imu/`: `.venv/bin/python -m imu.imu`.
+- Trên xe: `./imu/chay_xe.sh` hoặc systemd `imu.service`. Thử tay: `python3 -m imu.imu --bus 0 --address 0x68 --axes 1 2 3`.
+- Không cần `sudo` (người chạy trong nhóm `i2c`). Không dùng `~/mpu-venv` nữa.
+- Lúc bật: hiệu chuẩn khi xe đứng yên, dựng thẳng; không đạt sau 5 lần (ví dụ xe đang nghiêng trên chân chống) thì chạy với độ lệch 0 và ghi cảnh báo vào log.
+- Ngưỡng (đổi bằng tham số): phanh gấp `ax <= -3,5 m/s²`, bứt tốc `ax >= 3,0 m/s²`. **Các cờ bool được giữ `true` thêm 1 s** (`--giu-s`) để bên nhận không lỡ.
+- I2C lỗi: gửi `ok: false`, cứ 2 s mở lại. Quá 0,3 s không đọc được mẫu mới cũng báo `ok: false`.
 
-## Đã thử / còn thiếu
+## Đã thử (28/11/2026)
 
-- **Còn thiếu:**
-  - Vòng gửi 20 gói/giây bằng `common.bus.Publisher("imu")`, đọc cảm biến 100 lần/giây ở luồng riêng.
-  - Gửi `ok: false` khi I2C lỗi, không thoát.
-  - `chay_xe.sh`, `imu.service`.
-  - `kiem_tra imu` phải **DAT**.
+- `kiem_tra imu 15` **DAT** (20,1 gói/s, 0 gói sai).
+- **MPU-6050 không trả lời ở `/dev/i2c-0`, địa chỉ 0x68** (`Errno 22`), nên luồng đang gửi `ok: false`. Cần xem lại dây hoặc bus I2C (Pi đã bật overlay `i2c0`).
+- Ngưỡng phanh gấp / bứt tốc là giả định, chỉnh từ log khi chạy xe.

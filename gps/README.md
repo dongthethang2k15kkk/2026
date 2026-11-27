@@ -1,7 +1,7 @@
 # gps — tốc độ và vị trí xe máy
 
 Đọc GPS NEO-6M qua UART, gửi tốc độ và vị trí. Những module có thể cần: vision (chốt trạng thái điểm mù, đặc tả 0.2 mục 6), output (hiện tốc độ lên OLED, cảnh báo quá tốc độ), nhat_ky (hành trình, gắn biển báo với vị trí).
-Người phụ trách: (điền)
+Người phụ trách: Thăng (nối bus); đọc GPS: nhóm
 
 ## Phần cứng
 
@@ -33,14 +33,12 @@ Không có.
 
 ## Chạy
 
-- **Đọc GPS, chưa gửi gói:** `cd ~/ATGT2026/MAIN && python3 -m gps.gps`. Lệnh này in ra màn hình, là phần thử sẵn có trong `gps.py`.
-- **Thử trên bàn, không cần GPS:** cho `GPSWorker` đọc từ file NMEA ghi sẵn thay cho cổng UART (chưa có).
+- Trên xe: `./gps/chay_xe.sh` hoặc systemd `gps.service` (cách cài ghi ở đầu file). Code gửi gói: `gps_gui.py` (dùng `GPSWorker` trong `gps.py`).
+- Thử tay: `python3 -m gps.gps_gui --port /dev/ttyS7 --baud 9600`. Đọc thô, in ra màn hình: `python3 -m gps.gps`.
+- Không mở được cổng, chưa fix, rút dây: vẫn gửi đều `ok: false`, cứ 5 s thử mở lại cổng.
 
-## Đã thử / còn thiếu
+## Đã thử (28/11/2026)
 
-- Đã có `GPSWorker`: đọc RMC ở luồng riêng, kiểm checksum, tự mở lại cổng khi lỗi, đánh dấu dữ liệu cũ sau 3 s.
-- **Còn thiếu:**
-  - Vòng gửi gói 5 lần/giây bằng `common.bus.Publisher("gps")`. Lấy từ `get_latest_data()`: `valid` → `ok`, `current_speed` → `toc_do_kmh`, `tuoi_fix_s` = `time.monotonic() - last_update`.
-  - Đổi `print` sang `logging`.
-  - `chay_xe.sh`, `gps.service`.
-  - Chạy `python3 -m common.bus kiem_tra gps 30` cho tới khi **DAT**, thử cả lúc rút dây GPS.
+- Trong nhà (chưa fix): `kiem_tra gps 15` **DAT** (5,0 gói/s, 0 gói sai), gửi `ok: false` đều.
+- **Chưa thử ngoài trời có fix.** Cần chạy ngoài trời vài phút, xem `python3 -m common.bus nghe gps` có `ok: true`, `lat`, `lng`.
+- Còn thiếu: thử trên bàn bằng file NMEA ghi sẵn; `GPSWorker` vẫn dùng `print` thay cho `logging`.
