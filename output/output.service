@@ -1,0 +1,19 @@
+# systemd: tu chay output khi Pi khoi dong, tu chay lai neu chet.
+# Cai (mot lan):
+#   sudo cp output.service /etc/systemd/system/atgt-output.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now atgt-output
+# Xem log:    journalctl -u atgt-output -f
+# Dung han:   sudo systemctl disable --now atgt-output
+[Unit]
+Description=ATGT output: LED guong, coi theo muc canh bao -> luong output (5606)
+After=local-fs.target
+
+[Service]
+User=orangepi
+WorkingDirectory=/home/orangepi/ATGT2026/MAIN
+ExecStart=/home/orangepi/ATGT2026/MAIN/output/chay_xe.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
