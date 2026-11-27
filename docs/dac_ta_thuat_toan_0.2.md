@@ -20,7 +20,7 @@ Chỗ nào ghi **[giả định]** là con số tạm, phải đo lại khi có 
 | 4. Đo vị trí theo mét, học kích thước xe (mục 3) | CPU | Chờ bước 1 và thông số camera |
 | 5. Lọc Kalman vị trí, vận tốc tương đối (0.1 mục 3.5) | CPU | Chờ bước 4 |
 | 6. Thời gian tới va chạm bằng độ phình của khung (mục 4) | CPU | Làm được ngay sau bước 3 |
-| 7. Vùng mù, chấm mức 0–3, chốt trạng thái (mục 5, 6) | CPU | Chờ bước 5 |
+| 7. Vùng mù, chấm mức 0–3, chốt trạng thái (mục 5, 6) | CPU | Làm tạm (28/11/2026) trên vị trí thử luồng, thêm kênh "hông" (xe lớn cao chạm mép ảnh). Xem `vision/README.md` |
 | 8. Xuất LED, còi, OLED, ghi nhật ký (0.1 mục 3.9) | CPU, GPIO | Giai đoạn 4 |
 
 Khi chưa có bước 1, chương trình đưa thẳng ảnh vào model. Các công thức mét ở mục 3 khi đó chỉ đúng gần đúng (coi ảnh như ảnh phẳng), chỉ dùng để thử luồng, không dùng để chỉnh ngưỡng.
