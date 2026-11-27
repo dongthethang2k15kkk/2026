@@ -17,14 +17,16 @@
     sai_hop_dong: "Gửi gói SAI hợp đồng", cham: "Gửi chậm hơn hợp đồng", mat: "Không có tín hiệu (module chưa chạy hoặc đã dừng)",
   };
 
-  // ------------------------------------------------------------------ tab
-  document.querySelectorAll("nav.bottom button").forEach((b) => b.addEventListener("click", () => {
-    document.querySelectorAll("nav.bottom button").forEach((x) => x.classList.toggle("active", x === b));
-    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === b.dataset.tab));
-    if (b.dataset.tab === "tab-chuyen") napDanhSach();
-    if (b.dataset.tab === "tab-hoc") Hoc.nap();
-    if (b.dataset.tab === "tab-tinh-trang") veTinhTrang();
-  }));
+  // ------------------------------------------------------------------ tab (dia chi #chuyen, #hoc, #tinh-trang mo thang tab do)
+  function moTab(tab) {
+    document.querySelectorAll("nav.bottom button").forEach((x) => x.classList.toggle("active", x.dataset.tab === tab));
+    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === tab));
+    if (tab === "tab-chuyen") napDanhSach();
+    if (tab === "tab-hoc") Hoc.nap();
+    if (tab === "tab-tinh-trang") veTinhTrang();
+    history.replaceState(null, "", tab === "tab-radar" ? location.pathname : "#" + tab.slice(4));
+  }
+  document.querySelectorAll("nav.bottom button").forEach((b) => b.addEventListener("click", () => moTab(b.dataset.tab)));
 
   // ------------------------------------------------------------------ ket noi truc tiep
   function ketNoi() {
@@ -236,4 +238,6 @@
   $("anh-to").addEventListener("click", () => $("anh-to").classList.add("hidden"));
 
   ketNoi();
+  const h = location.hash.slice(1);
+  if (h && $("tab-" + h)) moTab("tab-" + h);
 })();

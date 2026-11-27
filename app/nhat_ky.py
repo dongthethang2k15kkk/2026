@@ -55,6 +55,8 @@ class NhatKy:
         self.giay_khong_vision = 0.0
         self.t_vision = None
         self.t_thong_ke = 0.0
+        self.t_mo = 0.0
+        self.xe_gan = {}                # ben -> (time.monotonic(), xe lon vua thay o ben do)
 
     # ------------------------------------------------------------------ ghi
     def _ghi(self, rec):
@@ -124,6 +126,13 @@ class NhatKy:
         mt, mp = msg["muc_trai"], msg["muc_phai"]
         m = max(mt, mp)
         self.giay_muc[min(max(m, 0), 3)] += dt
+        # Nho xe lon vua thay o moi ben: khi canh bao len 2 nho "giu" (xe da khuat) van biet la xe nao
+        for x in msg.get("xe", []):
+            if x.get("lon") and x.get("vung") and x.get("ben") in ("trai", "phai", "giua"):
+                for b in (("trai", "phai") if x["ben"] == "giua" else (x["ben"],)):
+                    truoc = self.xe_gan.get(b)
+                    if truoc is None or now - truoc[0] > 0.5 or x["muc"] >= truoc[1]["muc"]:
+                        self.xe_gan[b] = (now, x)
         if m < 2:
             self._dong_tap()
             return
@@ -142,8 +151,10 @@ class NhatKy:
             tap["anh"] = msg["anh_canh_bao"]
         # Xe gay canh bao: xe muc cao nhat, o ben dang canh bao (hoac ngay truoc mat)
         ung = [x for x in msg.get("xe", []) if x.get("muc", 0) >= 2 and x.get("ben") in ben + ["giua"]]
+        if not ung and tap["id_xe"] is None:  # dang giu canh bao: lay xe lon vua thay ben do (<= 3 s)
+            ung = [g[1] for b in ben for g in [self.xe_gan.get(b)] if g and now - g[0] <= 3.0]
         if ung:
-            x = max(ung, key=lambda x: (x["muc"], x.get("nan_lai_s") or 0))
+            x = max(ung, key=lambda x: (x.get("muc", 0), x.get("nan_lai_s") or 0))
             if tap["id_xe"] is None or x.get("muc", 0) >= tap.get("_muc_xe", 0):
                 tap["id_xe"], tap["lop"], tap["vung"], tap["_muc_xe"] = x["id"], x["lop"], x["vung"], x["muc"]
             if x.get("nan_lai_s") is not None:
