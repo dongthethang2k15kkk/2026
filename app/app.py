@@ -16,6 +16,7 @@ import mimetypes
 import os
 import re
 import signal
+import sys
 import threading
 import time
 from http.cookies import SimpleCookie
@@ -31,6 +32,21 @@ from common import hop_dong
 log = logging.getLogger("atgt.app")
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 COOKIE = "htd_phien"
+
+
+def link_mo_app(cong):
+    """Cac dia chi dien thoai / laptop mo duoc: IP cua Pi tren tung mang (Wi-Fi, LAN), bo loopback va docker."""
+    import subprocess
+    out = []
+    try:
+        dong = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=2).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        dong = []
+    for d in dong:
+        m = re.match(r"\d+:\s+(\S+)\s+inet\s+([\d.]+)/", d)
+        if m and m.group(1) != "lo" and not m.group(1).startswith(("docker", "br-", "veth")):
+            out.append((m.group(1), f"http://{m.group(2)}:{cong}"))
+    return out
 
 
 class LoiQuyen(Exception):
@@ -450,6 +466,14 @@ def main():
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
+    try:
+        srv = ThreadingHTTPServer((args.nghe, args.cong), BaseHTTPRequestHandler)  # giu cong truoc, gan xu ly sau
+    except OSError:
+        print(f"\nCổng {args.cong} đang có chương trình khác (có thể app đã chạy rồi). Mở thử:")
+        for _, url in link_mo_app(args.cong):
+            print(f"  {url}")
+        sys.exit(1)
+
     ud = UngDung(args)
     ud.bus.start()
     ud.nk.mo_chuyen()
@@ -460,11 +484,20 @@ def main():
             ud.nk.cap_nhat_suc_khoe(ud.bus.anh_chup()["suc_khoe"])
 
     threading.Thread(target=suc_khoe_dinh_ky, daemon=True).start()
-    srv = ThreadingHTTPServer((args.nghe, args.cong), tao_handler(ud))
+    srv.RequestHandlerClass = tao_handler(ud)
     srv.daemon_threads = True
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=srv.shutdown, daemon=True).start())
     log.info("App: http://%s:%d  (CSDL %s, anh %s, luong %s)", args.nghe, args.cong, args.csdl, args.anh,
              ", ".join(sorted(hop_dong.tat_ca())))
+    # In link de mo app (stdout, de nhin thay ngay trong terminal)
+    links = link_mo_app(args.cong) if args.nghe == "0.0.0.0" else [("", f"http://{args.nghe}:{args.cong}")]
+    print("\n" + "=" * 56)
+    print(" App Học từ đường đang chạy. Mở link (cùng mạng lab hoặc NetBird):\n")
+    for _, url in links or [("", f"http://localhost:{args.cong}")]:
+        print(f"     {url}")
+    print(f"\n Tài khoản demo: cat {os.path.join(os.path.dirname(args.csdl), 'tai_khoan_demo.txt')}")
+    print(" Tắt: Ctrl+C")
+    print("=" * 56 + "\n", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

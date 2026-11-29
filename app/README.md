@@ -16,11 +16,10 @@ Người phụ trách: Thăng
 
 ## Chạy
 
-- Trên xe: `./app/chay_xe.sh` hoặc systemd `app.service`. Mở `http://<ip Pi>:8000` trên điện thoại (cùng mạng với Pi).
-- Từ laptop qua SSH: `ssh -N -L 18000:127.0.0.1:8000 atgt-pi` rồi mở `http://127.0.0.1:18000`.
-- Mở thẳng một trang: `#chuyen`, `#hoc`, `#tinh-trang` sau địa chỉ.
-- Cài lên điện thoại: Chrome → menu → "Thêm vào màn hình chính" (có `manifest.json`, mở toàn màn hình như app).
-
+- **Demo trên bàn, một lệnh:** `cd ~/ATGT2026/MAIN && ./app/demo.sh`. Phát lại bản ghi `saigon` và bật app, in link web ra màn hình. Ctrl+C tắt cả hai. Hướng dẫn cho nhóm: [docs/huong_dan_test_app.md](../docs/huong_dan_test_app.md).
+- **Trên xe** (module thật): `./app/chay_xe.sh` hoặc systemd `app.service`. Cũng in link khi khởi động.
+- Máy mở app phải cùng mạng lab với Pi hoặc vào qua NetBird. Mở thẳng một trang: thêm `#chuyen`, `#hoc`, `#thiet-bi`, `#tai-khoan` sau link.
+- Cài lên điện thoại: Chrome → menu → "Thêm vào màn hình chính".
 ## Trình diễn không cần chạy xe: ghi và phát lại
 
 ```bash
