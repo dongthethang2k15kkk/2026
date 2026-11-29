@@ -10,6 +10,8 @@ Bộ não là Orange Pi 4 Pro (NPU A733) trong hộp trung tâm trên xe. Các c
 
 **Người mới đọc theo thứ tự:** file này → [quytac.md](quytac.md) (**mọi quy tắc**, kể cả khi nhờ AI viết code) → README của module mình làm. Muốn dùng dữ liệu của module khác thì chỉ cần đọc mục **"Đầu ra"** trong README của module đó.
 
+**Test app:** [docs/huong_dan_test_app.md](docs/huong_dan_test_app.md). Tiến độ mới nhất: [docs/bao_cao_28_11_2026.md](docs/bao_cao_28_11_2026.md).
+
 ## Sơ đồ
 
 ```
